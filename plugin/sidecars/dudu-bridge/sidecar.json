@@ -1,0 +1,26 @@
+{
+  "command": "node",
+  "args": ["main.mjs"],
+  "restart_policy": "always",
+  "display_name": "Antigravity 嘟嘟跳转桥",
+  "description": "Enables instant one-click conversation jump from the Antigravity Dudu desktop pet.",
+  "has_web_ui": true,
+  "agent_permissions": {
+    "allows_user_interactions": false
+  },
+  "ui_config": {
+    "display_name": "Antigravity 嘟嘟",
+    "views": [
+      {
+        "path": "/?view=sidebar",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_SIDEBAR",
+        "title": "嘟嘟"
+      },
+      {
+        "path": "/",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "title": "Antigravity 嘟嘟"
+      }
+    ]
+  }
+}

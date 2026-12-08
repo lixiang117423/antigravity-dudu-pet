@@ -1,0 +1,9 @@
+{
+  "name": "antigravity-dudu-pet",
+  "displayName": "Antigravity Dudu Pet",
+  "description": "Real-time session state reporter (running, waiting for approval, tool execution, errors) for the Antigravity Dudu desktop pet.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Local"
+  }
+}

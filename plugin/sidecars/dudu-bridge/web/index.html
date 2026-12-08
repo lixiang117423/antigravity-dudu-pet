@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Antigravity 嘟嘟跳转桥</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f5f5f7;
+      --card: #ffffff;
+      --text: #1d1d1f;
+      --sub: #6e6e73;
+      --border: rgba(0, 0, 0, 0.08);
+      --green: #30d158;
+      --amber: #ff9f0a;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #1c1c1e;
+        --card: #2c2c2e;
+        --text: #f5f5f7;
+        --sub: #98989d;
+        --border: rgba(255, 255, 255, 0.1);
+      }
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+      background: transparent;
+      color: var(--text);
+      padding: 10px;
+      font-size: 12px;
+    }
+    .card {
+      background: var(--card);
+      border: 0.5px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-weight: 600;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--amber);
+      flex-shrink: 0;
+    }
+    .dot.ok { background: var(--green); }
+    .hint {
+      color: var(--sub);
+      font-size: 11px;
+      line-height: 1.4;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="row">
+      <span id="dot" class="dot"></span>
+      <span id="statusText">正在连接嘟嘟桌面宠物…</span>
+    </div>
+    <div id="lastJump" class="hint">点击桌面宠物列表中的任意会话即可直接切换至此会话。</div>
+  </div>
+  <script>
+    (function () {
+      const dot = document.getElementById('dot');
+      const statusText = document.getElementById('statusText');
+      const lastJumpEl = document.getElementById('lastJump');
+      let lastSeq = Date.now();
+      let stopped = false;
+
+      async function loop() {
+        while (!stopped) {
+          try {
+            if (!window.sidecar || typeof window.sidecar.fetch !== 'function') {
+              statusText.textContent = '等待 Antigravity Sidecar 就绪…';
+              await new Promise((r) => setTimeout(r, 800));
+              continue;
+            }
+            dot.classList.add('ok');
+            statusText.textContent = '嘟嘟直达已连接';
+
+            const res = await window.sidecar.fetch('/api/next-jump?since=' + encodeURIComponent(String(lastSeq)));
+            const data = typeof res === 'string' ? JSON.parse(res) : (res && typeof res.json === 'function' ? await res.json() : res);
+
+            if (data && data.hasJump && data.conversationId) {
+              lastSeq = Number(data.seq || Date.now());
+              if (window.sidecar?.ui?.toggleConversation) {
+                window.sidecar.ui.toggleConversation(data.conversationId, { openSidePanel: false });
+              }
+              const label = data.title || data.conversationId.slice(0, 8);
+              const timeStr = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+              lastJumpEl.textContent = '最近跳转：' + label + ' (' + timeStr + ')';
+
+              await window.sidecar.fetch('/api/ack', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ seq: lastSeq, conversationId: data.conversationId })
+              });
+            }
+          } catch (err) {
+            dot.classList.remove('ok');
+            statusText.textContent = '连接重连中…';
+            await new Promise((r) => setTimeout(r, 1500));
+          }
+        }
+      }
+
+      window.addEventListener('beforeunload', () => { stopped = true; });
+      loop();
+    })();
+  </script>
+</body>
+</html>
