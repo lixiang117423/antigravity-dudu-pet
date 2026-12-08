@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.0] - 2026-12-08 16:47
+
+### Added
+- Dynamic `PetCatalog` discovery scanning bundled `Resources/pets/` plus user-local `~/.gemini/antigravity-dudu-pet/pets/` and `~/.codex/pets/`, keeping `dudu` as the default pet.
+- Bundled 10 curated MIT / CC BY 4.0 community pets from `awesome-antigravity-pet` (`corgi-companion--cxian0928-afk`, `desk-otter--zihualiu1997`, `gudong--rank`, `minty--somnusochi`, `naiwa--sandytruant`, `panda--jason-bai`, `pixel-duck--flamurmaliqi`, `starcorn--alterhq`, `tuantuan--jbbom`, `xian-xiao-lu--qingyunagi`).
+- Codex Pet v2 (`1536x2288`, 8x11 grid) spritesheet slicing support in `SpriteSheet` alongside v1 (`1536x1872`, 8x9 grid).
+- Right-click `切换宠物` submenu with bundled pets, local custom pets section, and `打开自定义宠物目录…` Finder shortcut.
+- Bilingual documentation (`README.md` in Simplified Chinese and `README_EN.md` in English) plus `THIRD_PARTY_LICENSES.md`.
+
+### Changed
+- Updated `scripts/build_app.sh` to package all `Resources/pets/*` directories into `AntigravityDuduPet.app`.
+- Expanded `Tests/RunTests.swift` to verify dynamic catalog ordering, default `dudu` fallback, v1/v2 grid row detection for all 12 bundled pets, and custom local pet discovery (190 Swift checks).
+
 ## [0.1.0] - 2026-12-08
 
 ### Added

@@ -18,7 +18,8 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
     private let defaults = UserDefaults.standard
     private let monitor = SessionMonitor()
 
-    private var variant: PetVariant = .dudu
+    private var selectedPetId: String = PetCatalog.defaultPetId
+    private var petCatalog: [PetDescriptor] = []
     private var petSize: PetSize = .medium
     private var animationSpeed: AnimationSpeed = .paused
     private var alwaysOnTop = true
@@ -43,7 +44,13 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         loadPreferences()
-        spriteSheet = SpriteSheet.load(variant: variant)
+        petCatalog = PetCatalog.discover()
+        if let resolved = PetCatalog.resolve(petId: selectedPetId, catalog: petCatalog) {
+            selectedPetId = resolved.id
+            spriteSheet = SpriteSheet.load(pet: resolved)
+        } else {
+            spriteSheet = SpriteSheet.load(petId: selectedPetId)
+        }
 
         let winSize = PetView.preferredWindowSize(for: petSize)
         let origin = initialOrigin(windowSize: winSize)
@@ -116,8 +123,8 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - 偏好设置
 
     private func loadPreferences() {
-        if let rawVar = defaults.string(forKey: PrefKey.variant), let v = PetVariant(rawValue: rawVar) {
-            variant = v
+        if let rawPetId = defaults.string(forKey: PrefKey.variant), !rawPetId.isEmpty {
+            selectedPetId = rawPetId
         }
         if let rawSize = defaults.object(forKey: PrefKey.size) as? Double {
             switch rawSize {
@@ -289,17 +296,48 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
-        let variantMenu = NSMenu()
-        for v in PetVariant.allCases {
-            let item = NSMenuItem(title: v.displayName, action: #selector(menuSelectVariant(_:)), keyEquivalent: "")
-            item.representedObject = v.rawValue
-            item.state = (v == variant) ? .on : .off
-            item.target = self
-            variantMenu.addItem(item)
+        petCatalog = PetCatalog.discover()
+        let petMenu = NSMenu()
+        let duduPets = petCatalog.filter { $0.id == PetCatalog.defaultPetId || $0.id == PetCatalog.duduWindowId }
+        let communityBundledPets = petCatalog.filter {
+            $0.source == .bundled && $0.id != PetCatalog.defaultPetId && $0.id != PetCatalog.duduWindowId
         }
-        let variantRoot = NSMenuItem(title: "切换嘟嘟外观", action: nil, keyEquivalent: "")
-        variantRoot.submenu = variantMenu
-        menu.addItem(variantRoot)
+        let customPets = petCatalog.filter { $0.source == .customLocal }
+
+        func addPetMenuItem(_ pet: PetDescriptor) {
+            let item = NSMenuItem(title: pet.displayName, action: #selector(menuSelectPet(_:)), keyEquivalent: "")
+            item.representedObject = pet.id
+            item.state = (pet.id == selectedPetId) ? .on : .off
+            item.target = self
+            petMenu.addItem(item)
+        }
+
+        for pet in duduPets {
+            addPetMenuItem(pet)
+        }
+        if !duduPets.isEmpty && !communityBundledPets.isEmpty {
+            petMenu.addItem(.separator())
+        }
+        for pet in communityBundledPets {
+            addPetMenuItem(pet)
+        }
+        if !customPets.isEmpty {
+            petMenu.addItem(.separator())
+            let header = NSMenuItem(title: "本地自定义宠物", action: nil, keyEquivalent: "")
+            header.isEnabled = false
+            petMenu.addItem(header)
+            for pet in customPets {
+                addPetMenuItem(pet)
+            }
+        }
+        petMenu.addItem(.separator())
+        let openCustomDirItem = NSMenuItem(title: "打开自定义宠物目录…", action: #selector(menuOpenCustomPetsDirectory), keyEquivalent: "")
+        openCustomDirItem.target = self
+        petMenu.addItem(openCustomDirItem)
+
+        let petRoot = NSMenuItem(title: "切换宠物", action: nil, keyEquivalent: "")
+        petRoot.submenu = petMenu
+        menu.addItem(petRoot)
 
         let sizeMenu = NSMenu()
         for s in PetSize.allCases {
@@ -367,12 +405,23 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
         if trayVisible { refreshTray() }
     }
 
-    @objc private func menuSelectVariant(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let v = PetVariant(rawValue: raw) else { return }
-        variant = v
-        defaults.set(v.rawValue, forKey: PrefKey.variant)
-        spriteSheet = SpriteSheet.load(variant: v)
+    @objc private func menuSelectPet(_ sender: NSMenuItem) {
+        guard let petId = sender.representedObject as? String, !petId.isEmpty else { return }
+        petCatalog = PetCatalog.discover()
+        selectedPetId = petId
+        defaults.set(petId, forKey: PrefKey.variant)
+        if let pet = petCatalog.first(where: { $0.id == petId }) {
+            spriteSheet = SpriteSheet.load(pet: pet)
+        } else {
+            spriteSheet = SpriteSheet.load(petId: petId)
+        }
         scheduleNextAnimationFrame(resetIndex: true)
+    }
+
+    @objc private func menuOpenCustomPetsDirectory() {
+        let dir = PetCatalog.customPetsDirectory()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(dir)
     }
 
     @objc private func menuSelectSize(_ sender: NSMenuItem) {
@@ -429,7 +478,7 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
     @objc private func menuAbout() {
         let alert = NSAlert()
         alert.messageText = "Antigravity 桌面宠物「嘟嘟」"
-        alert.informativeText = "基于本地 Codex 嘟嘟精灵图适配 Antigravity。\n实时展示等待批准、正在执行、后台任务、执行出错与待查看会话。"
+        alert.informativeText = "默认以「嘟嘟」为桌面伙伴，内置 10 款 MIT / CC BY 4.0 开源社区宠物，并支持本地自定义宠物目录扩展。\n实时展示等待批准、正在执行、后台任务、执行出错与待查看会话。"
         alert.alertStyle = .informational
         alert.runModal()
     }

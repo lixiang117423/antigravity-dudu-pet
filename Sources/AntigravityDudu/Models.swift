@@ -1,16 +1,179 @@
 import AppKit
 import Foundation
 
-/// 嘟嘟桌面宠物外观变体
-public enum PetVariant: String, CaseIterable {
-    case dudu = "dudu"
-    case duduWindow = "dudu-window"
+/// 宠物资源来源
+public enum PetSource: String, Equatable {
+    case bundled
+    case customLocal
+}
 
-    public var displayName: String {
-        switch self {
-        case .dudu: return "嘟嘟（坐姿）"
-        case .duduWindow: return "嘟嘟（窗台）"
+/// 单个桌面宠物的元数据描述
+public struct PetDescriptor: Equatable, Identifiable {
+    public let id: String
+    public let displayName: String
+    public let description: String
+    public let spriteVersionNumber: Int?
+    public let spritesheetURL: URL
+    public let source: PetSource
+
+    public init(
+        id: String,
+        displayName: String,
+        description: String,
+        spriteVersionNumber: Int?,
+        spritesheetURL: URL,
+        source: PetSource
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.description = description
+        self.spriteVersionNumber = spriteVersionNumber
+        self.spritesheetURL = spritesheetURL
+        self.source = source
+    }
+}
+
+/// 动态扫描内置与本地自定义宠物目录
+public enum PetCatalog {
+    public static let defaultPetId = "dudu"
+    public static let duduWindowId = "dudu-window"
+
+    private struct PetManifest: Decodable {
+        let id: String?
+        let displayName: String?
+        let description: String?
+        let spriteVersionNumber: Int?
+        let spritesheetPath: String?
+    }
+
+    public static func customPetsDirectory() -> URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".gemini/antigravity-dudu-pet/pets", isDirectory: true)
+    }
+
+    public static func codexPetsDirectory() -> URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".codex/pets", isDirectory: true)
+    }
+
+    public static func discover(searchRoots: [URL] = [], includeUserDirectories: Bool = true) -> [PetDescriptor] {
+        var scanLocations: [(url: URL, source: PetSource)] = []
+        if let resURL = Bundle.main.resourceURL {
+            scanLocations.append((resURL.appendingPathComponent("pets", isDirectory: true), .bundled))
         }
+        for root in searchRoots {
+            scanLocations.append((root.appendingPathComponent("Resources/pets", isDirectory: true), .bundled))
+            scanLocations.append((root.appendingPathComponent("pets", isDirectory: true), .bundled))
+        }
+        let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        scanLocations.append((cwd.appendingPathComponent("Resources/pets", isDirectory: true), .bundled))
+
+        if includeUserDirectories {
+            scanLocations.append((customPetsDirectory(), .customLocal))
+            scanLocations.append((codexPetsDirectory(), .customLocal))
+        }
+
+        let fm = FileManager.default
+        var seenIds = Set<String>()
+        var descriptors: [PetDescriptor] = []
+
+        for location in scanLocations {
+            guard let subdirs = try? fm.contentsOfDirectory(
+                at: location.url,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            ) else {
+                continue
+            }
+
+            for dir in subdirs {
+                let isDir = (try? dir.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+                guard isDir else { continue }
+
+                let petId = dir.lastPathComponent
+                guard !petId.isEmpty, !seenIds.contains(petId) else { continue }
+
+                let manifestURL = dir.appendingPathComponent("pet.json")
+                let manifest: PetManifest? = {
+                    guard let data = try? Data(contentsOf: manifestURL) else { return nil }
+                    return try? JSONDecoder().decode(PetManifest.self, from: data)
+                }()
+
+                let relPath = (manifest?.spritesheetPath?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap {
+                    $0.isEmpty ? nil : $0
+                } ?? "spritesheet.webp"
+                guard let spritesheetURL = safeChildURL(parent: dir, relativePath: relPath),
+                      fm.fileExists(atPath: spritesheetURL.path) else {
+                    continue
+                }
+
+                let resolvedName: String
+                if petId == defaultPetId {
+                    resolvedName = "嘟嘟（坐姿）"
+                } else if petId == duduWindowId {
+                    resolvedName = "嘟嘟（窗台）"
+                } else if let name = manifest?.displayName?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          !name.isEmpty {
+                    resolvedName = name
+                } else {
+                    resolvedName = petId
+                }
+
+                seenIds.insert(petId)
+                descriptors.append(
+                    PetDescriptor(
+                        id: petId,
+                        displayName: resolvedName,
+                        description: manifest?.description ?? "",
+                        spriteVersionNumber: manifest?.spriteVersionNumber,
+                        spritesheetURL: spritesheetURL,
+                        source: location.source
+                    )
+                )
+            }
+        }
+
+        return descriptors.sorted { lhs, rhs in
+            let rankL = sortRank(for: lhs)
+            let rankR = sortRank(for: rhs)
+            if rankL != rankR {
+                return rankL < rankR
+            }
+            let cmp = lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName)
+            if cmp != .orderedSame {
+                return cmp == .orderedAscending
+            }
+            return lhs.id < rhs.id
+        }
+    }
+
+    public static func resolve(petId: String?, catalog: [PetDescriptor]) -> PetDescriptor? {
+        if let petId, let match = catalog.first(where: { $0.id == petId }) {
+            return match
+        }
+        if let dudu = catalog.first(where: { $0.id == defaultPetId }) {
+            return dudu
+        }
+        return catalog.first
+    }
+
+    private static func sortRank(for pet: PetDescriptor) -> Int {
+        if pet.id == defaultPetId { return 0 }
+        if pet.id == duduWindowId { return 1 }
+        return pet.source == .bundled ? 2 : 3
+    }
+
+    private static func safeChildURL(parent: URL, relativePath: String) -> URL? {
+        if relativePath.hasPrefix("/") || relativePath.contains("..") {
+            return nil
+        }
+        let candidate = parent.appendingPathComponent(relativePath).standardizedFileURL
+        let base = parent.standardizedFileURL.path
+        let target = candidate.path
+        if target == base || target.hasPrefix(base + "/") {
+            return candidate
+        }
+        return nil
     }
 }
 

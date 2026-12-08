@@ -3,19 +3,29 @@ import CoreGraphics
 import Foundation
 import ImageIO
 
-/// 负责从本地 `spritesheet.webp` 切分 9 行动作帧，并在缺图时提供矢量猫占位回退
+/// 负责从本地 `spritesheet.webp` 切分动作帧（兼容 Codex v1 8×9 与 v2 8×11），缺图时提供矢量猫占位回退
 public final class SpriteSheet {
     public static let expectedWidth = 1536
     public static let expectedHeight = 1872
     public static let cellWidth = 192
     public static let cellHeight = 208
 
-    public let variant: PetVariant
+    public let petId: String
+    public let gridRows: Int
+    public let cellSize: CGSize
     public let framesByRow: [PetAnimationRow: [NSImage]]
     public let isPlaceholder: Bool
 
-    private init(variant: PetVariant, framesByRow: [PetAnimationRow: [NSImage]], isPlaceholder: Bool) {
-        self.variant = variant
+    private init(
+        petId: String,
+        gridRows: Int,
+        cellSize: CGSize,
+        framesByRow: [PetAnimationRow: [NSImage]],
+        isPlaceholder: Bool
+    ) {
+        self.petId = petId
+        self.gridRows = gridRows
+        self.cellSize = cellSize
         self.framesByRow = framesByRow
         self.isPlaceholder = isPlaceholder
     }
@@ -24,43 +34,77 @@ public final class SpriteSheet {
         framesByRow[row] ?? framesByRow[.idle] ?? []
     }
 
-    /// 优先从 App Bundle 加载，其次尝试源码目录和 `~/.codex/pets/`，失败则回退占位图
-    public static func load(variant: PetVariant, searchRoots: [URL] = []) -> SpriteSheet {
-        var candidates: [URL] = []
-        if let resURL = Bundle.main.resourceURL {
-            candidates.append(resURL.appendingPathComponent("pets/\(variant.rawValue)/spritesheet.webp"))
+    /// 直接从已解析的 PetDescriptor 加载精灵图，失败时回退占位图
+    public static func load(pet: PetDescriptor) -> SpriteSheet {
+        if let sheet = loadFromFile(
+            url: pet.spritesheetURL,
+            petId: pet.id,
+            declaredVersion: pet.spriteVersionNumber
+        ) {
+            return sheet
         }
-        for root in searchRoots {
-            candidates.append(root.appendingPathComponent("Resources/pets/\(variant.rawValue)/spritesheet.webp"))
-            candidates.append(root.appendingPathComponent("pets/\(variant.rawValue)/spritesheet.webp"))
-        }
-        let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-        candidates.append(cwd.appendingPathComponent("Resources/pets/\(variant.rawValue)/spritesheet.webp"))
-        let codexFallback = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".codex/pets/\(variant.rawValue)/spritesheet.webp")
-        candidates.append(codexFallback)
-
-        for url in candidates {
-            if let sheet = loadFromFile(url: url, variant: variant) {
-                return sheet
-            }
-        }
-        return SpriteSheet(variant: variant, framesByRow: makePlaceholderFrames(), isPlaceholder: true)
+        return SpriteSheet(
+            petId: pet.id,
+            gridRows: 9,
+            cellSize: CGSize(width: cellWidth, height: cellHeight),
+            framesByRow: makePlaceholderFrames(),
+            isPlaceholder: true
+        )
     }
 
-    public static func loadFromFile(url: URL, variant: PetVariant) -> SpriteSheet? {
+    /// 通过 PetCatalog 查找并加载指定宠物 ID，找不到则回退默认宠物或占位图
+    public static func load(
+        petId: String,
+        searchRoots: [URL] = [],
+        includeUserDirectories: Bool = true
+    ) -> SpriteSheet {
+        let catalog = PetCatalog.discover(searchRoots: searchRoots, includeUserDirectories: includeUserDirectories)
+        if let exact = catalog.first(where: { $0.id == petId }),
+           let sheet = loadFromFile(url: exact.spritesheetURL, petId: exact.id, declaredVersion: exact.spriteVersionNumber) {
+            return sheet
+        }
+        if let fallback = PetCatalog.resolve(petId: petId, catalog: catalog),
+           let sheet = loadFromFile(url: fallback.spritesheetURL, petId: fallback.id, declaredVersion: fallback.spriteVersionNumber) {
+            return sheet
+        }
+        return SpriteSheet(
+            petId: petId,
+            gridRows: 9,
+            cellSize: CGSize(width: cellWidth, height: cellHeight),
+            framesByRow: makePlaceholderFrames(),
+            isPlaceholder: true
+        )
+    }
+
+    public static func loadFromFile(
+        url: URL,
+        petId: String,
+        declaredVersion: Int? = nil
+    ) -> SpriteSheet? {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
             return nil
         }
 
-        // 兼容 1536x1872（8x9）按比例计算单元格尺寸
+        // 兼容 Codex Pet v1（1536x1872，8x9）与 v2（1536x2288，8x11，前 9 行与 v1 一致）
         let width = cgImage.width
         let height = cgImage.height
         guard width >= 8, height >= 9 else { return nil }
+
+        let aspectRatio = Double(height) / Double(width)
+        let totalRows: Int
+        if aspectRatio > 1.35 {
+            totalRows = 11
+        } else if aspectRatio < 1.30 {
+            totalRows = 9
+        } else {
+            totalRows = (declaredVersion == 2) ? 11 : 9
+        }
+
         let cellW = width / 8
-        let cellH = height / 9
+        let cellH = height / totalRows
+        guard cellW > 0, cellH > 0 else { return nil }
 
         var map: [PetAnimationRow: [NSImage]] = [:]
         for row in PetAnimationRow.allCases {
@@ -82,7 +126,13 @@ public final class SpriteSheet {
             }
         }
         guard !(map[.idle]?.isEmpty ?? true) else { return nil }
-        return SpriteSheet(variant: variant, framesByRow: map, isPlaceholder: false)
+        return SpriteSheet(
+            petId: petId,
+            gridRows: totalRows,
+            cellSize: CGSize(width: cellW, height: cellH),
+            framesByRow: map,
+            isPlaceholder: false
+        )
     }
 
     /// 缺图时的简洁灰白猫占位图，确保 App 永远可运行

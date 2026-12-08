@@ -6,12 +6,20 @@ APP="$ROOT/build/AntigravityDuduPet.app"
 
 "$ROOT/scripts/build.sh"
 
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/pets/dudu" "$APP/Contents/Resources/pets/dudu-window"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/pets"
 cp -f "$ROOT/.build/antigravity-dudu-pet" "$APP/Contents/MacOS/antigravity-dudu-pet"
-cp -f "$ROOT/Resources/pets/dudu/pet.json" "$APP/Contents/Resources/pets/dudu/pet.json"
-cp -f "$ROOT/Resources/pets/dudu/spritesheet.webp" "$APP/Contents/Resources/pets/dudu/spritesheet.webp"
-cp -f "$ROOT/Resources/pets/dudu-window/pet.json" "$APP/Contents/Resources/pets/dudu-window/pet.json"
-cp -f "$ROOT/Resources/pets/dudu-window/spritesheet.webp" "$APP/Contents/Resources/pets/dudu-window/spritesheet.webp"
+
+for pet_dir in "$ROOT/Resources/pets"/*/; do
+  [ -d "$pet_dir" ] || continue
+  pet_name="$(basename "$pet_dir")"
+  mkdir -p "$APP/Contents/Resources/pets/$pet_name"
+  if [ -f "$pet_dir/pet.json" ]; then
+    cp -f "$pet_dir/pet.json" "$APP/Contents/Resources/pets/$pet_name/pet.json"
+  fi
+  if [ -f "$pet_dir/spritesheet.webp" ]; then
+    cp -f "$pet_dir/spritesheet.webp" "$APP/Contents/Resources/pets/$pet_name/spritesheet.webp"
+  fi
+done
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

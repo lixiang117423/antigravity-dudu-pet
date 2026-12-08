@@ -44,15 +44,49 @@ struct TestMain {
         let rootURL = URL(fileURLWithPath: rootPath)
         let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-        // 1. 测试真实嘟嘟精灵图加载（dudu & dudu-window）
-        for variant in PetVariant.allCases {
-            let sheet = SpriteSheet.load(variant: variant, searchRoots: [rootURL])
-            expect(!sheet.isPlaceholder, "\(variant.rawValue) should load real webp spritesheet, not placeholder")
+        // 1. 测试动态宠物目录扫描、默认嘟嘟解析与全部 12 款内置精灵图加载（含 v1 8x9 与 v2 8x11）
+        let catalog = PetCatalog.discover(searchRoots: [rootURL], includeUserDirectories: false)
+        expect(catalog.count == 12, "Bundled catalog should contain 12 pets, got \(catalog.count)")
+        expect(catalog.first?.id == "dudu" && catalog.first?.displayName == "嘟嘟（坐姿）", "First pet should be dudu")
+        expect(catalog.dropFirst().first?.id == "dudu-window" && catalog.dropFirst().first?.displayName == "嘟嘟（窗台）", "Second pet should be dudu-window")
+        expect(PetCatalog.resolve(petId: nil, catalog: catalog)?.id == "dudu", "Nil petId should default to dudu")
+        expect(PetCatalog.resolve(petId: "missing-pet-id", catalog: catalog)?.id == "dudu", "Unknown petId should fall back to dudu")
+
+        let v2Ids: Set<String> = ["naiwa--sandytruant", "gudong--rank", "minty--somnusochi"]
+        for pet in catalog {
+            let sheet = SpriteSheet.load(pet: pet)
+            expect(!sheet.isPlaceholder, "\(pet.id) should load real webp spritesheet, not placeholder")
+            let expectedRows = v2Ids.contains(pet.id) ? 11 : 9
+            expect(sheet.gridRows == expectedRows, "\(pet.id) gridRows should be \(expectedRows), got \(sheet.gridRows)")
             for row in PetAnimationRow.allCases {
                 expect(
                     sheet.frames(for: row).count == row.frameCount,
-                    "\(variant.rawValue) row \(row.rawValue) frame count should be \(row.frameCount)"
+                    "\(pet.id) row \(row.rawValue) frame count should be \(row.frameCount)"
                 )
+            }
+        }
+
+        // 1b. 测试本地自定义宠物目录发现与加载（复用 .build/test_scratch，不使用 /tmp 或 rm）
+        do {
+            let customRoot = rootURL
+                .appendingPathComponent(".build/test_scratch/custom_pet_test_\(UUID().uuidString)", isDirectory: true)
+            let myPetDir = customRoot.appendingPathComponent("pets/my-custom-pet", isDirectory: true)
+            try? FileManager.default.createDirectory(at: myPetDir, withIntermediateDirectories: true)
+            let srcDir = rootURL.appendingPathComponent("Resources/pets/dudu", isDirectory: true)
+            try? FileManager.default.copyItem(
+                at: srcDir.appendingPathComponent("spritesheet.webp"),
+                to: myPetDir.appendingPathComponent("spritesheet.webp")
+            )
+            let customManifest = #"{"id":"my-custom-pet","displayName":"测试自定义猫","spritesheetPath":"spritesheet.webp"}"#
+            try? customManifest.data(using: .utf8)?.write(to: myPetDir.appendingPathComponent("pet.json"))
+
+            let customCatalog = PetCatalog.discover(searchRoots: [customRoot], includeUserDirectories: false)
+            let customPet = customCatalog.first(where: { $0.id == "my-custom-pet" })
+            expect(customPet != nil, "Custom pet directory should be discovered")
+            expect(customPet?.displayName == "测试自定义猫", "Custom pet displayName should come from pet.json")
+            if let customPet {
+                let sheet = SpriteSheet.load(pet: customPet)
+                expect(!sheet.isPlaceholder && sheet.frames(for: .idle).count == 6, "Custom pet spritesheet should load")
             }
         }
 
