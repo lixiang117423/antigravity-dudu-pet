@@ -6,6 +6,7 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
     private enum PrefKey {
         static let variant = "dudu.variant"
         static let size = "dudu.size"
+        static let fontSize = "dudu.fontSize"
         static let animationSpeed = "dudu.animationSpeed.v2"
         static let alwaysOnTop = "dudu.alwaysOnTop"
         static let autoExpand = "dudu.autoExpand"
@@ -21,6 +22,7 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
     private var selectedPetId: String = PetCatalog.defaultPetId
     private var petCatalog: [PetDescriptor] = []
     private var petSize: PetSize = .medium
+    private var fontSize: TrayFontSize = .medium
     private var animationSpeed: AnimationSpeed = .paused
     private var alwaysOnTop = true
     private var autoExpandOnActive = true
@@ -52,14 +54,14 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
             spriteSheet = SpriteSheet.load(petId: selectedPetId)
         }
 
-        let winSize = PetView.preferredWindowSize(for: petSize)
+        let winSize = PetView.preferredWindowSize(for: petSize, fontSize: fontSize)
         let origin = initialOrigin(windowSize: winSize)
 
         petWindow = PetWindow(contentRect: NSRect(origin: origin, size: winSize))
         petWindow.setAlwaysOnTop(alwaysOnTop)
 
         petView = PetView(frame: NSRect(origin: .zero, size: winSize))
-        petView.updateLayout(petSize: petSize)
+        petView.updateLayout(petSize: petSize, fontSize: fontSize)
         petView.onSingleClick = { [weak self] in self?.handlePetSingleClick() }
         petView.onDoubleClick = { AntigravityActivator.activateOrLaunch() }
         petView.onDragMoved = { [weak self] _ in
@@ -77,6 +79,10 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
 
         trayWindow = SessionTrayWindow()
         trayWindow.setAlwaysOnTop(alwaysOnTop)
+        trayWindow.setFontSize(fontSize)
+        trayWindow.onChangeFontSize = { [weak self] newSize in
+            self?.applyFontSize(newSize)
+        }
         trayWindow.onToggleFilter = { [weak self] in
             guard let self = self else { return }
             self.showIdleInTray.toggle()
@@ -136,6 +142,10 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
                     petSize = s
                 }
             }
+        }
+        if let rawFont = defaults.object(forKey: PrefKey.fontSize) as? Double,
+           let fs = TrayFontSize(rawValue: CGFloat(rawFont)) {
+            fontSize = fs
         }
         if let rawSpeed = defaults.object(forKey: PrefKey.animationSpeed) as? Double,
            let spd = AnimationSpeed(rawValue: rawSpeed) {
@@ -351,6 +361,18 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
         sizeRoot.submenu = sizeMenu
         menu.addItem(sizeRoot)
 
+        let fontMenu = NSMenu()
+        for fs in TrayFontSize.allCases {
+            let item = NSMenuItem(title: fs.displayName, action: #selector(menuSelectFontSize(_:)), keyEquivalent: "")
+            item.representedObject = Double(fs.rawValue)
+            item.state = (fs == fontSize) ? .on : .off
+            item.target = self
+            fontMenu.addItem(item)
+        }
+        let fontRoot = NSMenuItem(title: "字体大小", action: nil, keyEquivalent: "")
+        fontRoot.submenu = fontMenu
+        menu.addItem(fontRoot)
+
         let speedMenu = NSMenu()
         for spd in AnimationSpeed.allCases {
             let item = NSMenuItem(title: spd.displayName, action: #selector(menuSelectSpeed(_:)), keyEquivalent: "")
@@ -428,7 +450,26 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
         guard let raw = sender.representedObject as? Double, let s = PetSize(rawValue: CGFloat(raw)) else { return }
         petSize = s
         defaults.set(raw, forKey: PrefKey.size)
-        let newSize = PetView.preferredWindowSize(for: s)
+        resizePetWindowKeepingAnchor()
+    }
+
+    @objc private func menuSelectFontSize(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? Double, let fs = TrayFontSize(rawValue: CGFloat(raw)) else { return }
+        applyFontSize(fs)
+    }
+
+    private func applyFontSize(_ newSize: TrayFontSize) {
+        fontSize = newSize
+        defaults.set(Double(newSize.rawValue), forKey: PrefKey.fontSize)
+        resizePetWindowKeepingAnchor()
+        trayWindow.setFontSize(newSize)
+        if trayVisible {
+            refreshTray()
+        }
+    }
+
+    private func resizePetWindowKeepingAnchor() {
+        let newSize = PetView.preferredWindowSize(for: petSize, fontSize: fontSize)
         let oldFrame = petWindow.frame
         let rawOrigin = NSPoint(x: oldFrame.maxX - newSize.width, y: oldFrame.minY)
         let clampedOrigin = ScreenGeometry.clampOnDrop(
@@ -437,7 +478,7 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
             visibleFrames: NSScreen.screens.map { $0.visibleFrame }
         )
         petWindow.setFrame(NSRect(origin: clampedOrigin, size: newSize), display: true)
-        petView.updateLayout(petSize: s)
+        petView.updateLayout(petSize: petSize, fontSize: fontSize)
         if trayVisible {
             trayWindow.reposition(anchorFrame: petWindow.frame)
         }

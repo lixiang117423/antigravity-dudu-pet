@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.1] - 2026-12-08 17:37
+
+### Added
+- Native macOS **Liquid Glass** surfaces (`NSGlassEffectView` on macOS 26+ with interactive pill support on macOS 27+ and translucent specular fallback on macOS 14–15) via `LiquidGlassSurface` for both `SessionTrayWindow` and the `PetView` status pill.
+- 4-tier **Font Size** adjustment (`TrayFontSize`: `11pt` / `12pt` default / `14pt` / `16pt`) persisted in `UserDefaults`, accessible from both the right-click `字体大小` submenu and quick `A-` / `A+` header buttons.
+
 ## [0.2.0] - 2026-12-08 16:47
 
 ### Added

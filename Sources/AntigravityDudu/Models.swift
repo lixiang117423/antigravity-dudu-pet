@@ -194,6 +194,164 @@ public enum PetSize: CGFloat, CaseIterable {
     }
 }
 
+/// 浮窗与状态胶囊字体大小档位（按行正文基准字号）
+public enum TrayFontSize: CGFloat, CaseIterable, Comparable {
+    case small = 11
+    case medium = 12
+    case large = 14
+    case extraLarge = 16
+
+    public static func < (lhs: TrayFontSize, rhs: TrayFontSize) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+
+    public var displayName: String {
+        switch self {
+        case .small: return "小 (11pt)"
+        case .medium: return "标准 (12pt，默认)"
+        case .large: return "大 (14pt)"
+        case .extraLarge: return "超大 (16pt)"
+        }
+    }
+
+    public var smaller: TrayFontSize? {
+        switch self {
+        case .small: return nil
+        case .medium: return .small
+        case .large: return .medium
+        case .extraLarge: return .large
+        }
+    }
+
+    public var larger: TrayFontSize? {
+        switch self {
+        case .small: return .medium
+        case .medium: return .large
+        case .large: return .extraLarge
+        case .extraLarge: return nil
+        }
+    }
+
+    public var rowTitleSize: CGFloat { rawValue }
+
+    public var badgeFontSize: CGFloat {
+        switch self {
+        case .small: return 9.5
+        case .medium: return 10.5
+        case .large: return 12.0
+        case .extraLarge: return 13.5
+        }
+    }
+
+    public var timeFontSize: CGFloat {
+        switch self {
+        case .small: return 9.5
+        case .medium: return 10.0
+        case .large: return 11.5
+        case .extraLarge: return 13.0
+        }
+    }
+
+    public var headerTitleSize: CGFloat {
+        switch self {
+        case .small: return 12.0
+        case .medium: return 13.0
+        case .large: return 15.0
+        case .extraLarge: return 17.0
+        }
+    }
+
+    public var headerMetaSize: CGFloat {
+        switch self {
+        case .small: return 10.5
+        case .medium: return 11.0
+        case .large: return 12.5
+        case .extraLarge: return 14.0
+        }
+    }
+
+    public var emptyLabelSize: CGFloat {
+        switch self {
+        case .small: return 11.0
+        case .medium: return 12.0
+        case .large: return 14.0
+        case .extraLarge: return 15.5
+        }
+    }
+
+    public var pillFontSize: CGFloat {
+        switch self {
+        case .small: return 10.5
+        case .medium: return 11.0
+        case .large: return 12.5
+        case .extraLarge: return 14.0
+        }
+    }
+
+    public var rowHeight: CGFloat {
+        switch self {
+        case .small: return 28
+        case .medium: return 30
+        case .large: return 35
+        case .extraLarge: return 40
+        }
+    }
+
+    public var badgeHeight: CGFloat {
+        switch self {
+        case .small: return 17
+        case .medium: return 18
+        case .large: return 21
+        case .extraLarge: return 24
+        }
+    }
+
+    public var headerHeight: CGFloat {
+        switch self {
+        case .small: return 26
+        case .medium: return 28
+        case .large: return 30
+        case .extraLarge: return 33
+        }
+    }
+
+    public var pillHeight: CGFloat {
+        switch self {
+        case .small: return 21
+        case .medium: return 22
+        case .large: return 25
+        case .extraLarge: return 28
+        }
+    }
+
+    public var trayWidth: CGFloat {
+        switch self {
+        case .small: return 348
+        case .medium: return 364
+        case .large: return 400
+        case .extraLarge: return 436
+        }
+    }
+
+    public var maxTrayHeight: CGFloat {
+        switch self {
+        case .small: return 380
+        case .medium: return 400
+        case .large: return 440
+        case .extraLarge: return 480
+        }
+    }
+
+    public var dotSize: CGFloat {
+        switch self {
+        case .small: return 6.5
+        case .medium: return 7.0
+        case .large: return 8.0
+        case .extraLarge: return 9.0
+        }
+    }
+}
+
 /// 动画播放速度倍率（0 表示静止，其余数值越大越慢）
 public enum AnimationSpeed: Double, CaseIterable {
     case paused = 0.0

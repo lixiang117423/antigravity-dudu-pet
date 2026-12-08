@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-/// 负责绘制嘟嘟精灵帧、下方 Apple HIG 毛玻璃状态胶囊，并处理点击/双击/拖拽/右键菜单
+/// 负责绘制嘟嘟精灵帧、下方 Apple Liquid Glass 状态胶囊，并处理点击/双击/拖拽/右键菜单
 public final class PetView: NSView {
     public var onSingleClick: (() -> Void)?
     public var onDoubleClick: (() -> Void)?
@@ -9,12 +9,26 @@ public final class PetView: NSView {
     public var onDragEnded: ((NSPoint) -> Void)?
     public var contextMenuProvider: (() -> NSMenu)?
 
+    public var usesNativeLiquidGlassPill: Bool { pillGlass.usesNativeLiquidGlass }
+    public var statusFontPointSize: CGFloat { statusLabel.font?.pointSize ?? 0 }
+
     private let imageView = NSImageView()
-    private let pillView = NSVisualEffectView()
+    private let pillGlass = LiquidGlassSurface(
+        cornerRadius: TrayFontSize.medium.pillHeight / 2,
+        interactive: true,
+        fallbackMaterial: .hudWindow,
+        usesAutoLayoutContent: true
+    )
     private let dotView = NSView()
     private let statusLabel = NSTextField(labelWithString: "嘟嘟 · 空闲")
 
     private var spriteSize: CGFloat = PetSize.medium.rawValue
+    private var currentFontSize: TrayFontSize = .medium
+    private var imageWidthConstraint: NSLayoutConstraint?
+    private var imageHeightConstraint: NSLayoutConstraint?
+    private var pillHeightConstraint: NSLayoutConstraint?
+    private var dotWidthConstraint: NSLayoutConstraint?
+    private var dotHeightConstraint: NSLayoutConstraint?
     private var mouseDownScreenPoint: NSPoint = .zero
     private var windowOriginAtMouseDown: NSPoint = .zero
     private var isDragging = false
@@ -35,70 +49,78 @@ public final class PetView: NSView {
         imageView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(imageView)
 
-        pillView.material = .hudWindow
-        pillView.blendingMode = .withinWindow
-        pillView.state = .active
-        pillView.wantsLayer = true
-        pillView.layer?.cornerRadius = 11
-        pillView.layer?.masksToBounds = true
-        pillView.layer?.borderWidth = 0.5
-        pillView.layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.16).cgColor
-        pillView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(pillView)
+        let pillHost = pillGlass.hostView
+        pillHost.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(pillHost)
 
+        let pillContent = pillGlass.contentView
         dotView.wantsLayer = true
-        dotView.layer?.cornerRadius = 3.5
+        dotView.layer?.cornerRadius = currentFontSize.dotSize / 2
         dotView.layer?.backgroundColor = SessionStatus.idle.badgeColor.cgColor
         dotView.translatesAutoresizingMaskIntoConstraints = false
-        pillView.addSubview(dotView)
+        pillContent.addSubview(dotView)
 
-        statusLabel.font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        statusLabel.font = NSFont.systemFont(ofSize: currentFontSize.pillFontSize, weight: .medium)
         statusLabel.textColor = .labelColor
         statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.alignment = .center
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
-        pillView.addSubview(statusLabel)
+        pillContent.addSubview(statusLabel)
+
+        let imgW = imageView.widthAnchor.constraint(equalToConstant: spriteSize)
+        let imgH = imageView.heightAnchor.constraint(equalToConstant: spriteSize * (208.0 / 192.0))
+        let pillH = pillHost.heightAnchor.constraint(equalToConstant: currentFontSize.pillHeight)
+        let dotW = dotView.widthAnchor.constraint(equalToConstant: currentFontSize.dotSize)
+        let dotH = dotView.heightAnchor.constraint(equalToConstant: currentFontSize.dotSize)
+        imageWidthConstraint = imgW
+        imageHeightConstraint = imgH
+        pillHeightConstraint = pillH
+        dotWidthConstraint = dotW
+        dotHeightConstraint = dotH
 
         NSLayoutConstraint.activate([
             imageView.topAnchor.constraint(equalTo: topAnchor, constant: 2),
             imageView.centerXAnchor.constraint(equalTo: centerXAnchor),
-            imageView.widthAnchor.constraint(equalToConstant: spriteSize),
-            imageView.heightAnchor.constraint(equalToConstant: spriteSize * (208.0 / 192.0)),
+            imgW,
+            imgH,
 
-            pillView.topAnchor.constraint(equalTo: imageView.bottomAnchor, constant: -4),
-            pillView.centerXAnchor.constraint(equalTo: centerXAnchor),
-            pillView.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -8),
-            pillView.heightAnchor.constraint(equalToConstant: 22),
-            pillView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
+            pillHost.topAnchor.constraint(equalTo: imageView.bottomAnchor, constant: -4),
+            pillHost.centerXAnchor.constraint(equalTo: centerXAnchor),
+            pillHost.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -8),
+            pillH,
+            pillHost.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
 
-            dotView.leadingAnchor.constraint(equalTo: pillView.leadingAnchor, constant: 8),
-            dotView.centerYAnchor.constraint(equalTo: pillView.centerYAnchor),
-            dotView.widthAnchor.constraint(equalToConstant: 7),
-            dotView.heightAnchor.constraint(equalToConstant: 7),
+            dotView.leadingAnchor.constraint(equalTo: pillContent.leadingAnchor, constant: 9),
+            dotView.centerYAnchor.constraint(equalTo: pillContent.centerYAnchor),
+            dotW,
+            dotH,
 
             statusLabel.leadingAnchor.constraint(equalTo: dotView.trailingAnchor, constant: 5),
-            statusLabel.trailingAnchor.constraint(equalTo: pillView.trailingAnchor, constant: -8),
-            statusLabel.centerYAnchor.constraint(equalTo: pillView.centerYAnchor),
+            statusLabel.trailingAnchor.constraint(equalTo: pillContent.trailingAnchor, constant: -9),
+            statusLabel.centerYAnchor.constraint(equalTo: pillContent.centerYAnchor),
         ])
     }
 
-    public func updateLayout(petSize: PetSize) {
+    public func updateLayout(petSize: PetSize, fontSize: TrayFontSize = .medium) {
         spriteSize = petSize.rawValue
-        for c in constraints {
-            if c.firstItem === imageView && c.firstAttribute == .width {
-                c.constant = spriteSize
-            } else if c.firstItem === imageView && c.firstAttribute == .height {
-                c.constant = spriteSize * (208.0 / 192.0)
-            }
-        }
+        currentFontSize = fontSize
+        imageWidthConstraint?.constant = spriteSize
+        imageHeightConstraint?.constant = spriteSize * (208.0 / 192.0)
+        pillHeightConstraint?.constant = fontSize.pillHeight
+        pillGlass.setCornerRadius(fontSize.pillHeight / 2)
+        dotWidthConstraint?.constant = fontSize.dotSize
+        dotHeightConstraint?.constant = fontSize.dotSize
+        dotView.layer?.cornerRadius = fontSize.dotSize / 2
+        statusLabel.font = NSFont.systemFont(ofSize: fontSize.pillFontSize, weight: .medium)
         needsLayout = true
     }
 
-    public static func preferredWindowSize(for petSize: PetSize) -> NSSize {
+    public static func preferredWindowSize(for petSize: PetSize, fontSize: TrayFontSize = .medium) -> NSSize {
         let spriteW = petSize.rawValue
         let spriteH = ceil(spriteW * (208.0 / 192.0))
-        let width = max(188, spriteW + 24)
-        let height = spriteH + 24
+        let minWidth = 188 + max(0, fontSize.rawValue - 12) * 8
+        let width = max(minWidth, spriteW + 24)
+        let height = spriteH + fontSize.pillHeight + 6
         return NSSize(width: width, height: height)
     }
 

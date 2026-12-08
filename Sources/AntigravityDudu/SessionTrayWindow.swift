@@ -1,17 +1,29 @@
 import AppKit
 import Foundation
 
-/// 会话列表浮窗，采用 Apple HIG 毛玻璃卡片设计，无条目数量上限（支持滚动查看全部会话）
+/// 会话列表浮窗，采用 Apple Liquid Glass 卡片设计，无条目数量上限（支持滚动查看全部会话与字体大小调节）
 public final class SessionTrayWindow: NSPanel {
     public var onToggleFilter: (() -> Void)?
     public var onTogglePin: (() -> Void)?
     public var onClose: (() -> Void)?
     public var onSelectSession: ((SessionInfo) -> Void)?
     public var onCopySessionId: ((SessionInfo) -> Void)?
+    public var onChangeFontSize: ((TrayFontSize) -> Void)?
 
-    private let glassView = NSVisualEffectView()
+    public var usesNativeLiquidGlass: Bool { glassSurface.usesNativeLiquidGlass }
+    public var currentFontSize: TrayFontSize { fontSize }
+    public var currentTrayWidth: CGFloat { trayWidth }
+
+    private let glassSurface = LiquidGlassSurface(
+        cornerRadius: 18,
+        interactive: false,
+        fallbackMaterial: .popover,
+        usesAutoLayoutContent: false
+    )
     private let titleLabel = NSTextField(labelWithString: "Antigravity 会话")
     private let summaryLabel = NSTextField(labelWithString: "")
+    private let decreaseFontButton = NSButton(title: "A-", target: nil, action: nil)
+    private let increaseFontButton = NSButton(title: "A+", target: nil, action: nil)
     private let filterButton = NSButton(title: "仅活跃", target: nil, action: nil)
     private let pinButton = NSButton(title: "📌", target: nil, action: nil)
     private let closeButton = NSButton(title: "✕", target: nil, action: nil)
@@ -22,14 +34,16 @@ public final class SessionTrayWindow: NSPanel {
     private let emptyLabel = NSTextField(labelWithString: "嘟嘟正在打盹 · 暂无运行中会话")
     private let showAllButton = NSButton(title: "查看最近会话", target: nil, action: nil)
 
-    private var trayWidth: CGFloat = 360
+    private var headerHeightConstraint: NSLayoutConstraint?
+    private var fontSize: TrayFontSize = .medium
+    private var trayWidth: CGFloat = TrayFontSize.medium.trayWidth
     private var lastSessions: [SessionInfo] = []
     private var showIdleSessions = false
     private var isPinned = false
 
     public init() {
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 360, height: 180),
+            contentRect: NSRect(x: 0, y: 0, width: TrayFontSize.medium.trayWidth, height: 180),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -54,29 +68,47 @@ public final class SessionTrayWindow: NSPanel {
     }
 
     private func setupUI() {
-        glassView.material = .popover
-        glassView.blendingMode = .behindWindow
-        glassView.state = .active
-        glassView.wantsLayer = true
-        glassView.layer?.cornerRadius = 14
-        glassView.layer?.masksToBounds = true
-        glassView.layer?.borderWidth = 0.5
-        glassView.layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.14).cgColor
-        contentView = glassView
+        let hostView = glassSurface.hostView
+        hostView.autoresizingMask = [.width, .height]
+        contentView = hostView
+
+        let container = glassSurface.contentView
+        container.frame = hostView.bounds
 
         let header = NSView()
         header.translatesAutoresizingMaskIntoConstraints = false
-        glassView.addSubview(header)
+        container.addSubview(header)
 
-        titleLabel.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        titleLabel.font = NSFont.systemFont(ofSize: fontSize.headerTitleSize, weight: .semibold)
         titleLabel.textColor = .labelColor
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(titleLabel)
 
-        summaryLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        summaryLabel.font = NSFont.monospacedDigitSystemFont(ofSize: fontSize.headerMetaSize, weight: .regular)
         summaryLabel.textColor = .secondaryLabelColor
+        summaryLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         summaryLabel.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(summaryLabel)
+
+        decreaseFontButton.isBordered = false
+        decreaseFontButton.font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        decreaseFontButton.contentTintColor = .secondaryLabelColor
+        decreaseFontButton.toolTip = "减小字体"
+        decreaseFontButton.target = self
+        decreaseFontButton.action = #selector(handleDecreaseFontTap)
+        decreaseFontButton.translatesAutoresizingMaskIntoConstraints = false
+        header.addSubview(decreaseFontButton)
+
+        increaseFontButton.isBordered = false
+        increaseFontButton.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        increaseFontButton.contentTintColor = .secondaryLabelColor
+        increaseFontButton.toolTip = "增大字体"
+        increaseFontButton.target = self
+        increaseFontButton.action = #selector(handleIncreaseFontTap)
+        increaseFontButton.translatesAutoresizingMaskIntoConstraints = false
+        header.addSubview(increaseFontButton)
 
         filterButton.bezelStyle = .rounded
         filterButton.controlSize = .small
@@ -105,7 +137,7 @@ public final class SessionTrayWindow: NSPanel {
         let divider = NSBox()
         divider.boxType = .separator
         divider.translatesAutoresizingMaskIntoConstraints = false
-        glassView.addSubview(divider)
+        container.addSubview(divider)
 
         stackView.orientation = .vertical
         stackView.alignment = .leading
@@ -130,40 +162,44 @@ public final class SessionTrayWindow: NSPanel {
         scrollView.borderType = .noBorder
         scrollView.documentView = docView
         scrollView.translatesAutoresizingMaskIntoConstraints = false
-        glassView.addSubview(scrollView)
+        container.addSubview(scrollView)
 
         NSLayoutConstraint.activate([
             docView.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor),
         ])
 
         emptyContainer.translatesAutoresizingMaskIntoConstraints = false
-        emptyLabel.font = NSFont.systemFont(ofSize: 12)
+        emptyLabel.font = NSFont.systemFont(ofSize: fontSize.emptyLabelSize)
         emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.alignment = .center
         emptyLabel.translatesAutoresizingMaskIntoConstraints = false
 
         showAllButton.bezelStyle = .rounded
         showAllButton.controlSize = .small
-        showAllButton.font = NSFont.systemFont(ofSize: 11)
+        showAllButton.font = NSFont.systemFont(ofSize: fontSize.headerMetaSize)
         showAllButton.target = self
         showAllButton.action = #selector(handleFilterTap)
         showAllButton.translatesAutoresizingMaskIntoConstraints = false
 
         emptyContainer.addSubview(emptyLabel)
         emptyContainer.addSubview(showAllButton)
-        glassView.addSubview(emptyContainer)
+        container.addSubview(emptyContainer)
+
+        let hdrH = header.heightAnchor.constraint(equalToConstant: fontSize.headerHeight)
+        headerHeightConstraint = hdrH
 
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: glassView.topAnchor, constant: 8),
-            header.leadingAnchor.constraint(equalTo: glassView.leadingAnchor, constant: 12),
-            header.trailingAnchor.constraint(equalTo: glassView.trailingAnchor, constant: -10),
-            header.heightAnchor.constraint(equalToConstant: 26),
+            header.topAnchor.constraint(equalTo: container.topAnchor, constant: 8),
+            header.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
+            header.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -10),
+            hdrH,
 
             titleLabel.leadingAnchor.constraint(equalTo: header.leadingAnchor),
             titleLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor),
 
             summaryLabel.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 6),
             summaryLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            summaryLabel.trailingAnchor.constraint(lessThanOrEqualTo: decreaseFontButton.leadingAnchor, constant: -6),
 
             closeButton.trailingAnchor.constraint(equalTo: header.trailingAnchor),
             closeButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
@@ -176,19 +212,27 @@ public final class SessionTrayWindow: NSPanel {
             filterButton.trailingAnchor.constraint(equalTo: pinButton.leadingAnchor, constant: -6),
             filterButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
 
+            increaseFontButton.trailingAnchor.constraint(equalTo: filterButton.leadingAnchor, constant: -4),
+            increaseFontButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            increaseFontButton.widthAnchor.constraint(equalToConstant: 24),
+
+            decreaseFontButton.trailingAnchor.constraint(equalTo: increaseFontButton.leadingAnchor, constant: -1),
+            decreaseFontButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            decreaseFontButton.widthAnchor.constraint(equalToConstant: 22),
+
             divider.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 6),
-            divider.leadingAnchor.constraint(equalTo: glassView.leadingAnchor, constant: 10),
-            divider.trailingAnchor.constraint(equalTo: glassView.trailingAnchor, constant: -10),
+            divider.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 10),
+            divider.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -10),
 
             scrollView.topAnchor.constraint(equalTo: divider.bottomAnchor),
-            scrollView.leadingAnchor.constraint(equalTo: glassView.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: glassView.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: glassView.bottomAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
 
             emptyContainer.topAnchor.constraint(equalTo: divider.bottomAnchor),
-            emptyContainer.leadingAnchor.constraint(equalTo: glassView.leadingAnchor),
-            emptyContainer.trailingAnchor.constraint(equalTo: glassView.trailingAnchor),
-            emptyContainer.bottomAnchor.constraint(equalTo: glassView.bottomAnchor),
+            emptyContainer.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            emptyContainer.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            emptyContainer.bottomAnchor.constraint(equalTo: container.bottomAnchor),
 
             emptyLabel.centerXAnchor.constraint(equalTo: emptyContainer.centerXAnchor),
             emptyLabel.centerYAnchor.constraint(equalTo: emptyContainer.centerYAnchor, constant: -14),
@@ -196,6 +240,29 @@ public final class SessionTrayWindow: NSPanel {
             showAllButton.topAnchor.constraint(equalTo: emptyLabel.bottomAnchor, constant: 8),
             showAllButton.centerXAnchor.constraint(equalTo: emptyContainer.centerXAnchor),
         ])
+
+        applyFontSize(fontSize)
+    }
+
+    public func setFontSize(_ newSize: TrayFontSize) {
+        applyFontSize(newSize)
+    }
+
+    private func applyFontSize(_ newSize: TrayFontSize) {
+        fontSize = newSize
+        trayWidth = newSize.trayWidth
+        headerHeightConstraint?.constant = newSize.headerHeight
+        titleLabel.font = NSFont.systemFont(ofSize: newSize.headerTitleSize, weight: .semibold)
+        summaryLabel.font = NSFont.monospacedDigitSystemFont(ofSize: newSize.headerMetaSize, weight: .regular)
+        emptyLabel.font = NSFont.systemFont(ofSize: newSize.emptyLabelSize)
+        showAllButton.font = NSFont.systemFont(ofSize: newSize.headerMetaSize)
+
+        let canDecrease = newSize.smaller != nil
+        let canIncrease = newSize.larger != nil
+        decreaseFontButton.isEnabled = canDecrease
+        decreaseFontButton.alphaValue = canDecrease ? 0.85 : 0.30
+        increaseFontButton.isEnabled = canIncrease
+        increaseFontButton.alphaValue = canIncrease ? 0.85 : 0.30
     }
 
     public func update(
@@ -236,7 +303,7 @@ public final class SessionTrayWindow: NSPanel {
         emptyContainer.isHidden = true
 
         for session in visibleSessions {
-            let row = SessionRowView(session: session)
+            let row = SessionRowView(session: session, fontSize: fontSize)
             row.onClick = { [weak self] in
                 self?.onSelectSession?(session)
             }
@@ -248,8 +315,8 @@ public final class SessionTrayWindow: NSPanel {
             row.widthAnchor.constraint(equalTo: stackView.widthAnchor, constant: -16).isActive = true
         }
 
-        let contentHeight = CGFloat(visibleSessions.count) * 30.0 + CGFloat(max(0, visibleSessions.count - 1)) * 3.0 + 12.0
-        let desiredHeight = min(400.0, max(78.0, 42.0 + contentHeight))
+        let contentHeight = CGFloat(visibleSessions.count) * fontSize.rowHeight + CGFloat(max(0, visibleSessions.count - 1)) * 3.0 + 12.0
+        let desiredHeight = min(fontSize.maxTrayHeight, max(78.0, fontSize.headerHeight + 16.0 + contentHeight))
         resizeAndAnchor(desiredHeight: desiredHeight, anchorFrame: anchorFrame)
     }
 
@@ -275,6 +342,16 @@ public final class SessionTrayWindow: NSPanel {
     @objc private func handleFilterTap() { onToggleFilter?() }
     @objc private func handlePinTap() { onTogglePin?() }
     @objc private func handleCloseTap() { onClose?() }
+    @objc private func handleDecreaseFontTap() {
+        if let smaller = fontSize.smaller {
+            onChangeFontSize?(smaller)
+        }
+    }
+    @objc private func handleIncreaseFontTap() {
+        if let larger = fontSize.larger {
+            onChangeFontSize?(larger)
+        }
+    }
 }
 
 private final class FlippedDocumentView: NSView {
@@ -287,17 +364,19 @@ private final class SessionRowView: NSView {
     var onCopyId: (() -> Void)?
 
     private let session: SessionInfo
+    private let fontSize: TrayFontSize
     private let badgeView = NSView()
     private var tracking: NSTrackingArea?
     private var isHovered = false {
         didSet { updateBackground() }
     }
 
-    init(session: SessionInfo) {
+    init(session: SessionInfo, fontSize: TrayFontSize) {
         self.session = session
+        self.fontSize = fontSize
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = 7
+        layer?.cornerRadius = 8
         layer?.borderWidth = 0.5
         updateBackground()
         setupContent()
@@ -369,13 +448,13 @@ private final class SessionRowView: NSView {
     private func setupContent() {
         let dot = NSView()
         dot.wantsLayer = true
-        dot.layer?.cornerRadius = 3.5
+        dot.layer?.cornerRadius = fontSize.dotSize / 2
         dot.layer?.backgroundColor = session.status.badgeColor.cgColor
         dot.translatesAutoresizingMaskIntoConstraints = false
         addSubview(dot)
 
         let titleField = NSTextField(labelWithString: session.title)
-        titleField.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+        titleField.font = NSFont.systemFont(ofSize: fontSize.rowTitleSize, weight: .medium)
         titleField.textColor = .labelColor
         titleField.lineBreakMode = .byTruncatingTail
         titleField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -383,21 +462,21 @@ private final class SessionRowView: NSView {
         addSubview(titleField)
 
         badgeView.wantsLayer = true
-        badgeView.layer?.cornerRadius = 5
+        badgeView.layer?.cornerRadius = fontSize.badgeHeight * 0.32
         badgeView.layer?.borderWidth = 0.5
         badgeView.setContentCompressionResistancePriority(.required, for: .horizontal)
         badgeView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(badgeView)
 
         let badgeLabel = NSTextField(labelWithString: session.status.label)
-        badgeLabel.font = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
+        badgeLabel.font = NSFont.systemFont(ofSize: fontSize.badgeFontSize, weight: .semibold)
         badgeLabel.textColor = session.status.badgeTextColor
         badgeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         badgeLabel.translatesAutoresizingMaskIntoConstraints = false
         badgeView.addSubview(badgeLabel)
 
         let timeField = NSTextField(labelWithString: Self.relativeTime(from: session.updatedAt))
-        timeField.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
+        timeField.font = NSFont.monospacedDigitSystemFont(ofSize: fontSize.timeFontSize, weight: .regular)
         timeField.textColor = .tertiaryLabelColor
         timeField.setContentCompressionResistancePriority(.required, for: .horizontal)
         timeField.translatesAutoresizingMaskIntoConstraints = false
@@ -414,12 +493,12 @@ private final class SessionRowView: NSView {
         self.toolTip = tipParts.joined(separator: "\n")
 
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 30),
+            heightAnchor.constraint(equalToConstant: fontSize.rowHeight),
 
             dot.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             dot.centerYAnchor.constraint(equalTo: centerYAnchor),
-            dot.widthAnchor.constraint(equalToConstant: 7),
-            dot.heightAnchor.constraint(equalToConstant: 7),
+            dot.widthAnchor.constraint(equalToConstant: fontSize.dotSize),
+            dot.heightAnchor.constraint(equalToConstant: fontSize.dotSize),
 
             titleField.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 6),
             titleField.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -427,7 +506,7 @@ private final class SessionRowView: NSView {
 
             badgeView.trailingAnchor.constraint(equalTo: timeField.leadingAnchor, constant: -6),
             badgeView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            badgeView.heightAnchor.constraint(equalToConstant: 18),
+            badgeView.heightAnchor.constraint(equalToConstant: fontSize.badgeHeight),
 
             badgeLabel.leadingAnchor.constraint(equalTo: badgeView.leadingAnchor, constant: 6),
             badgeLabel.trailingAnchor.constraint(equalTo: badgeView.trailingAnchor, constant: -6),

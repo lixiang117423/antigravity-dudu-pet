@@ -404,6 +404,48 @@ struct TestMain {
             expect(trayLow.maxY == lowPet.minY - 6 && trayLow.minY >= vf.minY + 8, "Tray should shrink height below pet instead of flipping above")
         }
 
+        // 16. 测试字体大小档位单调性与步进边界
+        do {
+            let sizes = TrayFontSize.allCases
+            expect(sizes == [.small, .medium, .large, .extraLarge], "TrayFontSize should have 4 ascending tiers")
+            for i in 0..<(sizes.count - 1) {
+                let a = sizes[i]
+                let b = sizes[i + 1]
+                expect(a.rowTitleSize < b.rowTitleSize, "rowTitleSize should strictly increase")
+                expect(a.badgeFontSize < b.badgeFontSize, "badgeFontSize should strictly increase")
+                expect(a.headerTitleSize < b.headerTitleSize, "headerTitleSize should strictly increase")
+                expect(a.pillFontSize < b.pillFontSize, "pillFontSize should strictly increase")
+                expect(a.rowHeight < b.rowHeight, "rowHeight should strictly increase")
+                expect(a.trayWidth < b.trayWidth, "trayWidth should strictly increase")
+                expect(a.pillHeight < b.pillHeight, "pillHeight should strictly increase")
+            }
+            expect(TrayFontSize.small.smaller == nil && TrayFontSize.small.larger == .medium, "small stepping should be bounded")
+            expect(TrayFontSize.extraLarge.larger == nil && TrayFontSize.extraLarge.smaller == .large, "extraLarge stepping should be bounded")
+        }
+
+        // 17. 测试 Liquid Glass 封装与视图字体/尺寸更新
+        do {
+            _ = NSApplication.shared
+            let surface = LiquidGlassSurface(cornerRadius: 18)
+            if #available(macOS 26.0, *) {
+                expect(surface.usesNativeLiquidGlass, "macOS 26+ should use native NSGlassEffectView")
+                expect(surface.hostView is NSGlassEffectView, "hostView should be NSGlassEffectView on macOS 26+")
+            }
+            let pv = PetView(frame: NSRect(x: 0, y: 0, width: 200, height: 220))
+            pv.updateLayout(petSize: .medium, fontSize: .extraLarge)
+            expect(pv.statusFontPointSize == TrayFontSize.extraLarge.pillFontSize, "PetView pill font should update with TrayFontSize")
+            if #available(macOS 26.0, *) {
+                expect(pv.usesNativeLiquidGlassPill, "PetView pill should use native Liquid Glass on macOS 26+")
+            }
+
+            let tray = SessionTrayWindow()
+            tray.setFontSize(.extraLarge)
+            expect(tray.currentFontSize == .extraLarge && tray.currentTrayWidth == 436, "SessionTrayWindow should update fontSize and trayWidth")
+            if #available(macOS 26.0, *) {
+                expect(tray.usesNativeLiquidGlass, "SessionTrayWindow should use native Liquid Glass on macOS 26+")
+            }
+        }
+
         print("Swift tests: \(passed) passed, \(failed) failed")
         exit(failed == 0 ? 0 : 1)
     }
