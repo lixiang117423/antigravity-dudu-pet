@@ -13,6 +13,7 @@ public final class SessionTrayWindow: NSPanel {
     public var usesNativeLiquidGlass: Bool { glassSurface.usesNativeLiquidGlass }
     public var currentFontSize: TrayFontSize { fontSize }
     public var currentTrayWidth: CGFloat { trayWidth }
+    public var visibleRowCount: Int { stackView.arrangedSubviews.count }
 
     private let glassSurface = LiquidGlassSurface(
         cornerRadius: 18,
@@ -315,7 +316,11 @@ public final class SessionTrayWindow: NSPanel {
             row.widthAnchor.constraint(equalTo: stackView.widthAnchor, constant: -16).isActive = true
         }
 
-        let contentHeight = CGFloat(visibleSessions.count) * fontSize.rowHeight + CGFloat(max(0, visibleSessions.count - 1)) * 3.0 + 12.0
+        let rowsHeight = visibleSessions.reduce(CGFloat(0)) { partial, session in
+            let hasProject = !session.projectName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return partial + (hasProject ? fontSize.rowHeightWithProject : fontSize.rowHeight)
+        }
+        let contentHeight = rowsHeight + CGFloat(max(0, visibleSessions.count - 1)) * 3.0 + 12.0
         let desiredHeight = min(fontSize.maxTrayHeight, max(78.0, fontSize.headerHeight + 16.0 + contentHeight))
         resizeAndAnchor(desiredHeight: desiredHeight, anchorFrame: anchorFrame)
     }
@@ -457,9 +462,40 @@ private final class SessionRowView: NSView {
         titleField.font = NSFont.systemFont(ofSize: fontSize.rowTitleSize, weight: .medium)
         titleField.textColor = .labelColor
         titleField.lineBreakMode = .byTruncatingTail
+        titleField.maximumNumberOfLines = 1
         titleField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         titleField.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(titleField)
+
+        let projectText = session.projectName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasProject = !projectText.isEmpty
+
+        let textContainer: NSView
+        if hasProject {
+            let projectField = NSTextField(labelWithString: projectText)
+            projectField.font = NSFont.systemFont(ofSize: fontSize.projectFontSize, weight: .regular)
+            projectField.textColor = .secondaryLabelColor
+            projectField.lineBreakMode = .byTruncatingTail
+            projectField.maximumNumberOfLines = 1
+            projectField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            projectField.translatesAutoresizingMaskIntoConstraints = false
+
+            let textStack = NSStackView(views: [titleField, projectField])
+            textStack.orientation = .vertical
+            textStack.alignment = .leading
+            textStack.spacing = fontSize >= .large ? 1.5 : 1.0
+            textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            textStack.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(textStack)
+
+            NSLayoutConstraint.activate([
+                titleField.widthAnchor.constraint(lessThanOrEqualTo: textStack.widthAnchor),
+                projectField.widthAnchor.constraint(lessThanOrEqualTo: textStack.widthAnchor),
+            ])
+            textContainer = textStack
+        } else {
+            addSubview(titleField)
+            textContainer = titleField
+        }
 
         badgeView.wantsLayer = true
         badgeView.layer?.cornerRadius = fontSize.badgeHeight * 0.32
@@ -487,22 +523,22 @@ private final class SessionRowView: NSView {
             ? "状态：\(session.status.label) · \(session.detailText)"
             : "状态：\(session.status.label)"
         tipParts.append(statusLine)
-        if !session.projectName.isEmpty {
-            tipParts.append("项目：\(session.projectName)")
+        if hasProject {
+            tipParts.append("项目：\(projectText)")
         }
         self.toolTip = tipParts.joined(separator: "\n")
 
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: fontSize.rowHeight),
+            heightAnchor.constraint(equalToConstant: hasProject ? fontSize.rowHeightWithProject : fontSize.rowHeight),
 
             dot.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             dot.centerYAnchor.constraint(equalTo: centerYAnchor),
             dot.widthAnchor.constraint(equalToConstant: fontSize.dotSize),
             dot.heightAnchor.constraint(equalToConstant: fontSize.dotSize),
 
-            titleField.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 6),
-            titleField.centerYAnchor.constraint(equalTo: centerYAnchor),
-            titleField.trailingAnchor.constraint(lessThanOrEqualTo: badgeView.leadingAnchor, constant: -6),
+            textContainer.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 6),
+            textContainer.centerYAnchor.constraint(equalTo: centerYAnchor),
+            textContainer.trailingAnchor.constraint(lessThanOrEqualTo: badgeView.leadingAnchor, constant: -6),
 
             badgeView.trailingAnchor.constraint(equalTo: timeField.leadingAnchor, constant: -6),
             badgeView.centerYAnchor.constraint(equalTo: centerYAnchor),

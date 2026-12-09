@@ -234,6 +234,15 @@ public enum TrayFontSize: CGFloat, CaseIterable, Comparable {
 
     public var rowTitleSize: CGFloat { rawValue }
 
+    public var projectFontSize: CGFloat {
+        switch self {
+        case .small: return 8.5
+        case .medium: return 9.5
+        case .large: return 11.0
+        case .extraLarge: return 12.5
+        }
+    }
+
     public var badgeFontSize: CGFloat {
         switch self {
         case .small: return 9.5
@@ -294,6 +303,15 @@ public enum TrayFontSize: CGFloat, CaseIterable, Comparable {
         case .medium: return 30
         case .large: return 35
         case .extraLarge: return 40
+        }
+    }
+
+    public var rowHeightWithProject: CGFloat {
+        switch self {
+        case .small: return 34
+        case .medium: return 38
+        case .large: return 44
+        case .extraLarge: return 50
         }
     }
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.2] - 2026-12-09 13:26
+
+### Added
+- Inline source project subtitle (`projectName`) displayed in a smaller secondary font directly beneath each session title in `SessionRowView` (with compact single-line fallback when `projectName` is empty).
+
 ## [0.2.1] - 2026-12-08 17:37
 
 ### Added

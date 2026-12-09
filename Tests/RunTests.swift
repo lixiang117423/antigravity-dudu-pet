@@ -412,18 +412,24 @@ struct TestMain {
                 let a = sizes[i]
                 let b = sizes[i + 1]
                 expect(a.rowTitleSize < b.rowTitleSize, "rowTitleSize should strictly increase")
+                expect(a.projectFontSize < b.projectFontSize, "projectFontSize should strictly increase")
                 expect(a.badgeFontSize < b.badgeFontSize, "badgeFontSize should strictly increase")
                 expect(a.headerTitleSize < b.headerTitleSize, "headerTitleSize should strictly increase")
                 expect(a.pillFontSize < b.pillFontSize, "pillFontSize should strictly increase")
                 expect(a.rowHeight < b.rowHeight, "rowHeight should strictly increase")
+                expect(a.rowHeightWithProject < b.rowHeightWithProject, "rowHeightWithProject should strictly increase")
                 expect(a.trayWidth < b.trayWidth, "trayWidth should strictly increase")
                 expect(a.pillHeight < b.pillHeight, "pillHeight should strictly increase")
+            }
+            for s in sizes {
+                expect(s.projectFontSize < s.rowTitleSize, "projectFontSize should be smaller than rowTitleSize")
+                expect(s.rowHeightWithProject > s.rowHeight, "rowHeightWithProject should exceed single-line rowHeight")
             }
             expect(TrayFontSize.small.smaller == nil && TrayFontSize.small.larger == .medium, "small stepping should be bounded")
             expect(TrayFontSize.extraLarge.larger == nil && TrayFontSize.extraLarge.smaller == .large, "extraLarge stepping should be bounded")
         }
 
-        // 17. 测试 Liquid Glass 封装与视图字体/尺寸更新
+        // 17. 测试 Liquid Glass 封装与视图字体/尺寸/项目名更新
         do {
             _ = NSApplication.shared
             let surface = LiquidGlassSurface(cornerRadius: 18)
@@ -444,6 +450,38 @@ struct TestMain {
             if #available(macOS 26.0, *) {
                 expect(tray.usesNativeLiquidGlass, "SessionTrayWindow should use native Liquid Glass on macOS 26+")
             }
+
+            let sWithProject = SessionInfo(
+                id: "s-proj-1",
+                shortId: "s-proj-1",
+                title: "桌面宠物优化",
+                projectName: "测试项目",
+                status: .running,
+                detailText: "正在执行",
+                toolName: "",
+                updatedAt: now,
+                stepCount: 12,
+                isUnread: false
+            )
+            let sNoProject = SessionInfo(
+                id: "s-proj-2",
+                shortId: "s-proj-2",
+                title: "无项目会话",
+                projectName: "",
+                status: .waitingApproval,
+                detailText: "等待批准",
+                toolName: "",
+                updatedAt: now,
+                stepCount: 5,
+                isUnread: true
+            )
+            tray.update(
+                sessions: [sWithProject, sNoProject],
+                showIdle: false,
+                pinned: false,
+                anchorFrame: NSRect(x: 1100, y: 500, width: 188, height: 202)
+            )
+            expect(tray.visibleRowCount == 2, "Tray should render both sessions (with and without projectName)")
         }
 
         print("Swift tests: \(passed) passed, \(failed) failed")
