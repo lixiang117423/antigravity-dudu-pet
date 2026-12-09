@@ -344,10 +344,10 @@ public enum TrayFontSize: CGFloat, CaseIterable, Comparable {
 
     public var trayWidth: CGFloat {
         switch self {
-        case .small: return 348
-        case .medium: return 364
-        case .large: return 400
-        case .extraLarge: return 436
+        case .small: return 368
+        case .medium: return 384
+        case .large: return 420
+        case .extraLarge: return 456
         }
     }
 

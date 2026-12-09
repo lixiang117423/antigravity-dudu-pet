@@ -446,7 +446,7 @@ struct TestMain {
 
             let tray = SessionTrayWindow()
             tray.setFontSize(.extraLarge)
-            expect(tray.currentFontSize == .extraLarge && tray.currentTrayWidth == 436, "SessionTrayWindow should update fontSize and trayWidth")
+            expect(tray.currentFontSize == .extraLarge && tray.currentTrayWidth == TrayFontSize.extraLarge.trayWidth, "SessionTrayWindow should update fontSize and trayWidth")
             if #available(macOS 26.0, *) {
                 expect(tray.usesNativeLiquidGlass, "SessionTrayWindow should use native Liquid Glass on macOS 26+")
             }
@@ -475,13 +475,26 @@ struct TestMain {
                 stepCount: 5,
                 isUnread: true
             )
+            let sIdle = SessionInfo(
+                id: "s-idle-1",
+                shortId: "s-idle-1",
+                title: "空闲会话",
+                projectName: "测试项目",
+                status: .idle,
+                detailText: "空闲",
+                toolName: "",
+                updatedAt: now.addingTimeInterval(-300),
+                stepCount: 3,
+                isUnread: false
+            )
             tray.update(
-                sessions: [sWithProject, sNoProject],
-                showIdle: false,
+                sessions: [sWithProject, sNoProject, sIdle],
+                showIdle: true,
                 pinned: false,
                 anchorFrame: NSRect(x: 1100, y: 500, width: 188, height: 202)
             )
-            expect(tray.visibleRowCount == 2, "Tray should render both sessions (with and without projectName)")
+            expect(tray.visibleRowCount == 3, "Tray should count 3 SessionRowView rows (excluding divider)")
+            expect(tray.rowBadgeHasFillFlags == [true, true, false], "Active rows should have tinted badge fill while idle row has clear badge fill")
 
             // 18. 测试宠物底部状态胶囊按需显示：仅在面板收起且存在活跃/关注会话时显示
             expect(!pv.isStatusPillVisible, "Status pill should start hidden when idle")

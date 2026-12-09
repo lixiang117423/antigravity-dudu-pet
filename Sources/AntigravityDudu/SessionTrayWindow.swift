@@ -13,7 +13,12 @@ public final class SessionTrayWindow: NSPanel {
     public var usesNativeLiquidGlass: Bool { glassSurface.usesNativeLiquidGlass }
     public var currentFontSize: TrayFontSize { fontSize }
     public var currentTrayWidth: CGFloat { trayWidth }
-    public var visibleRowCount: Int { stackView.arrangedSubviews.count }
+    public var visibleRowCount: Int {
+        stackView.arrangedSubviews.filter { $0 is SessionRowView }.count
+    }
+    public var rowBadgeHasFillFlags: [Bool] {
+        stackView.arrangedSubviews.compactMap { ($0 as? SessionRowView)?.hasVisibleBadgeFill }
+    }
 
     private let glassSurface = LiquidGlassSurface(
         cornerRadius: 18,
@@ -89,6 +94,7 @@ public final class SessionTrayWindow: NSPanel {
 
         summaryLabel.font = NSFont.monospacedDigitSystemFont(ofSize: fontSize.headerMetaSize, weight: .regular)
         summaryLabel.textColor = .secondaryLabelColor
+        summaryLabel.lineBreakMode = .byTruncatingTail
         summaryLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         summaryLabel.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(summaryLabel)
@@ -99,6 +105,7 @@ public final class SessionTrayWindow: NSPanel {
         decreaseFontButton.toolTip = "减小字体"
         decreaseFontButton.target = self
         decreaseFontButton.action = #selector(handleDecreaseFontTap)
+        decreaseFontButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         decreaseFontButton.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(decreaseFontButton)
 
@@ -108,6 +115,7 @@ public final class SessionTrayWindow: NSPanel {
         increaseFontButton.toolTip = "增大字体"
         increaseFontButton.target = self
         increaseFontButton.action = #selector(handleIncreaseFontTap)
+        increaseFontButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         increaseFontButton.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(increaseFontButton)
 
@@ -116,6 +124,7 @@ public final class SessionTrayWindow: NSPanel {
         filterButton.font = NSFont.systemFont(ofSize: 11, weight: .medium)
         filterButton.target = self
         filterButton.action = #selector(handleFilterTap)
+        filterButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         filterButton.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(filterButton)
 
@@ -124,6 +133,7 @@ public final class SessionTrayWindow: NSPanel {
         pinButton.toolTip = "固定/取消固定会话面板"
         pinButton.target = self
         pinButton.action = #selector(handlePinTap)
+        pinButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         pinButton.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(pinButton)
 
@@ -132,6 +142,7 @@ public final class SessionTrayWindow: NSPanel {
         closeButton.toolTip = "收起面板"
         closeButton.target = self
         closeButton.action = #selector(handleCloseTap)
+        closeButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         closeButton.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(closeButton)
 
@@ -204,22 +215,22 @@ public final class SessionTrayWindow: NSPanel {
 
             closeButton.trailingAnchor.constraint(equalTo: header.trailingAnchor),
             closeButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-            closeButton.widthAnchor.constraint(equalToConstant: 22),
+            closeButton.widthAnchor.constraint(equalToConstant: 20),
 
             pinButton.trailingAnchor.constraint(equalTo: closeButton.leadingAnchor, constant: -2),
             pinButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-            pinButton.widthAnchor.constraint(equalToConstant: 24),
+            pinButton.widthAnchor.constraint(equalToConstant: 22),
 
-            filterButton.trailingAnchor.constraint(equalTo: pinButton.leadingAnchor, constant: -6),
+            filterButton.trailingAnchor.constraint(equalTo: pinButton.leadingAnchor, constant: -5),
             filterButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
 
             increaseFontButton.trailingAnchor.constraint(equalTo: filterButton.leadingAnchor, constant: -4),
             increaseFontButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-            increaseFontButton.widthAnchor.constraint(equalToConstant: 24),
+            increaseFontButton.widthAnchor.constraint(equalToConstant: 22),
 
             decreaseFontButton.trailingAnchor.constraint(equalTo: increaseFontButton.leadingAnchor, constant: -1),
             decreaseFontButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-            decreaseFontButton.widthAnchor.constraint(equalToConstant: 22),
+            decreaseFontButton.widthAnchor.constraint(equalToConstant: 20),
 
             divider.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 6),
             divider.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 10),
@@ -303,7 +314,21 @@ public final class SessionTrayWindow: NSPanel {
         scrollView.isHidden = false
         emptyContainer.isHidden = true
 
+        var sawNonIdleRow = false
+        var insertedIdleDivider = false
         for session in visibleSessions {
+            if session.status == .idle {
+                if sawNonIdleRow && !insertedIdleDivider {
+                    let sep = IdleSectionDividerView()
+                    sep.translatesAutoresizingMaskIntoConstraints = false
+                    stackView.addArrangedSubview(sep)
+                    sep.widthAnchor.constraint(equalTo: stackView.widthAnchor, constant: -24).isActive = true
+                    insertedIdleDivider = true
+                }
+            } else {
+                sawNonIdleRow = true
+            }
+
             let row = SessionRowView(session: session, fontSize: fontSize)
             row.onClick = { [weak self] in
                 self?.onSelectSession?(session)
@@ -320,7 +345,8 @@ public final class SessionTrayWindow: NSPanel {
             let hasProject = !session.projectName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             return partial + (hasProject ? fontSize.rowHeightWithProject : fontSize.rowHeight)
         }
-        let contentHeight = rowsHeight + CGFloat(max(0, visibleSessions.count - 1)) * 3.0 + 12.0
+        let dividerExtra: CGFloat = insertedIdleDivider ? 7.0 : 0.0
+        let contentHeight = rowsHeight + CGFloat(max(0, visibleSessions.count - 1)) * 3.0 + dividerExtra + 12.0
         let desiredHeight = min(fontSize.maxTrayHeight, max(78.0, fontSize.headerHeight + 16.0 + contentHeight))
         resizeAndAnchor(desiredHeight: desiredHeight, anchorFrame: anchorFrame)
     }
@@ -376,6 +402,11 @@ private final class SessionRowView: NSView {
         didSet { updateBackground() }
     }
 
+    var hasVisibleBadgeFill: Bool {
+        guard let color = badgeView.layer?.backgroundColor else { return false }
+        return color.alpha > 0.01
+    }
+
     init(session: SessionInfo, fontSize: TrayFontSize) {
         self.session = session
         self.fontSize = fontSize
@@ -383,8 +414,8 @@ private final class SessionRowView: NSView {
         wantsLayer = true
         layer?.cornerRadius = 8
         layer?.borderWidth = 0.5
-        updateBackground()
         setupContent()
+        updateBackground()
     }
 
     required init?(coder: NSCoder) {
@@ -434,32 +465,41 @@ private final class SessionRowView: NSView {
 
     private func updateBackground() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
+            let isIdle = session.status == .idle
             let isUrgent = session.status == .waitingApproval || session.status == .failed
             if isHovered {
-                layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
-                layer?.borderColor = session.status.badgeColor.withAlphaComponent(0.45).cgColor
+                layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(isIdle ? 0.065 : 0.09).cgColor
+                layer?.borderColor = isIdle
+                    ? NSColor.labelColor.withAlphaComponent(0.14).cgColor
+                    : session.status.badgeColor.withAlphaComponent(0.45).cgColor
             } else if isUrgent {
                 layer?.backgroundColor = session.status.badgeColor.withAlphaComponent(0.10).cgColor
                 layer?.borderColor = session.status.badgeColor.withAlphaComponent(0.35).cgColor
+            } else if isIdle {
+                layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.015).cgColor
+                layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.04).cgColor
             } else {
-                layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.035).cgColor
-                layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
+                layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.05).cgColor
+                layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.10).cgColor
             }
-            badgeView.layer?.backgroundColor = session.status.badgeFillColor.cgColor
+            badgeView.layer?.backgroundColor = isIdle
+                ? NSColor.clear.cgColor
+                : session.status.badgeFillColor.cgColor
         }
     }
 
     private func setupContent() {
+        let isIdle = session.status == .idle
         let dot = NSView()
         dot.wantsLayer = true
         dot.layer?.cornerRadius = fontSize.dotSize / 2
-        dot.layer?.backgroundColor = session.status.badgeColor.cgColor
+        dot.layer?.backgroundColor = session.status.badgeColor.withAlphaComponent(isIdle ? 0.45 : 1.0).cgColor
         dot.translatesAutoresizingMaskIntoConstraints = false
         addSubview(dot)
 
         let titleField = NSTextField(labelWithString: session.title)
-        titleField.font = NSFont.systemFont(ofSize: fontSize.rowTitleSize, weight: .medium)
-        titleField.textColor = .labelColor
+        titleField.font = NSFont.systemFont(ofSize: fontSize.rowTitleSize, weight: isIdle ? .regular : .medium)
+        titleField.textColor = isIdle ? .secondaryLabelColor : .labelColor
         titleField.lineBreakMode = .byTruncatingTail
         titleField.maximumNumberOfLines = 1
         titleField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -472,7 +512,7 @@ private final class SessionRowView: NSView {
         if hasProject {
             let projectField = NSTextField(labelWithString: projectText)
             projectField.font = NSFont.systemFont(ofSize: fontSize.projectFontSize, weight: .regular)
-            projectField.textColor = .secondaryLabelColor
+            projectField.textColor = isIdle ? .tertiaryLabelColor : .secondaryLabelColor
             projectField.lineBreakMode = .byTruncatingTail
             projectField.maximumNumberOfLines = 1
             projectField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -504,15 +544,15 @@ private final class SessionRowView: NSView {
         addSubview(badgeView)
 
         let badgeLabel = NSTextField(labelWithString: session.status.label)
-        badgeLabel.font = NSFont.systemFont(ofSize: fontSize.badgeFontSize, weight: .semibold)
-        badgeLabel.textColor = session.status.badgeTextColor
+        badgeLabel.font = NSFont.systemFont(ofSize: fontSize.badgeFontSize, weight: isIdle ? .regular : .semibold)
+        badgeLabel.textColor = isIdle ? .tertiaryLabelColor : session.status.badgeTextColor
         badgeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         badgeLabel.translatesAutoresizingMaskIntoConstraints = false
         badgeView.addSubview(badgeLabel)
 
         let timeField = NSTextField(labelWithString: Self.relativeTime(from: session.updatedAt))
         timeField.font = NSFont.monospacedDigitSystemFont(ofSize: fontSize.timeFontSize, weight: .regular)
-        timeField.textColor = .tertiaryLabelColor
+        timeField.textColor = isIdle ? NSColor.tertiaryLabelColor.withAlphaComponent(0.75) : .tertiaryLabelColor
         timeField.setContentCompressionResistancePriority(.required, for: .horizontal)
         timeField.translatesAutoresizingMaskIntoConstraints = false
         addSubview(timeField)
@@ -558,5 +598,30 @@ private final class SessionRowView: NSView {
         if sec < 3600 { return "\(sec / 60)m" }
         if sec < 86400 { return "\(sec / 3600)h" }
         return "\(sec / 86400)d"
+    }
+}
+
+private final class IdleSectionDividerView: NSView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        translatesAutoresizingMaskIntoConstraints = false
+        heightAnchor.constraint(equalToConstant: 4).isActive = true
+
+        let line = NSView()
+        line.wantsLayer = true
+        line.layer?.backgroundColor = NSColor.separatorColor.withAlphaComponent(0.45).cgColor
+        line.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(line)
+        NSLayoutConstraint.activate([
+            line.leadingAnchor.constraint(equalTo: leadingAnchor),
+            line.trailingAnchor.constraint(equalTo: trailingAnchor),
+            line.centerYAnchor.constraint(equalTo: centerYAnchor),
+            line.heightAnchor.constraint(equalToConstant: 0.5),
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
     }
 }

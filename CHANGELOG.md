@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.5] - 2026-12-09 15:27
+
+### Changed
+- Dimmed idle (`空闲`) session rows (`secondaryLabelColor` title, `tertiaryLabelColor` subtitle/badge, softened dot, faint card background, and clear badge fill) plus a hairline divider between active and idle sections.
+- Fixed `SessionRowView` layer initialization order (`setupContent()` before `updateBackground()`) so status badge pill fills render consistently on first draw.
+- Widened `TrayFontSize.trayWidth` by +20pt and tightened header icon spacing so the top-right close button (`✕`) never clips when `"全部最近"` is shown.
+
 ## [0.2.4] - 2026-12-09 13:36
 
 ### Changed
