@@ -62,11 +62,12 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
 
         petView = PetView(frame: NSRect(origin: .zero, size: winSize))
         petView.updateLayout(petSize: petSize, fontSize: fontSize)
+        petView.setTrayVisible(trayVisible)
         petView.onSingleClick = { [weak self] in self?.handlePetSingleClick() }
         petView.onDoubleClick = { AntigravityActivator.activateOrLaunch() }
         petView.onDragMoved = { [weak self] _ in
             guard let self = self, self.trayVisible else { return }
-            self.trayWindow.reposition(anchorFrame: self.petWindow.frame)
+            self.trayWindow.reposition(anchorFrame: self.trayAnchorFrame())
         }
         petView.onDragEnded = { [weak self] newOrigin in
             self?.defaults.set(Double(newOrigin.x), forKey: PrefKey.originX)
@@ -211,6 +212,7 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
 
     private func setTrayVisible(_ visible: Bool) {
         trayVisible = visible
+        petView.setTrayVisible(visible)
         if visible {
             refreshTray()
             trayWindow.orderFrontRegardless()
@@ -219,12 +221,23 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func trayAnchorFrame() -> NSRect {
+        let f = petWindow.frame
+        let lift = fontSize.pillHeight + 4
+        return NSRect(
+            x: f.origin.x,
+            y: f.origin.y + lift,
+            width: f.width,
+            height: max(1, f.height - lift)
+        )
+    }
+
     private func refreshTray() {
         trayWindow.update(
             sessions: currentSessions,
             showIdle: showIdleInTray,
             pinned: trayPinned,
-            anchorFrame: petWindow.frame
+            anchorFrame: trayAnchorFrame()
         )
     }
 
@@ -480,7 +493,7 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
         petWindow.setFrame(NSRect(origin: clampedOrigin, size: newSize), display: true)
         petView.updateLayout(petSize: petSize, fontSize: fontSize)
         if trayVisible {
-            trayWindow.reposition(anchorFrame: petWindow.frame)
+            trayWindow.reposition(anchorFrame: trayAnchorFrame())
         }
     }
 
@@ -494,7 +507,7 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
             petWindow.setFrameOrigin(clamped)
         }
         if trayVisible {
-            trayWindow.reposition(anchorFrame: petWindow.frame)
+            trayWindow.reposition(anchorFrame: trayAnchorFrame())
         }
     }
 

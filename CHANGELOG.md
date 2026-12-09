@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.4] - 2026-12-09 13:36
+
+### Changed
+- Auto-hide the pet's bottom status pill (`PetView`) whenever all sessions are idle or the session tray is expanded, showing it only when the tray is collapsed and active/attention sessions exist; lifted the tray anchor to sit snugly beneath the sprite when the pill is hidden.
+
 ## [0.2.3] - 2026-12-09 13:32
 
 ### Changed

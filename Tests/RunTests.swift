@@ -482,6 +482,17 @@ struct TestMain {
                 anchorFrame: NSRect(x: 1100, y: 500, width: 188, height: 202)
             )
             expect(tray.visibleRowCount == 2, "Tray should render both sessions (with and without projectName)")
+
+            // 18. 测试宠物底部状态胶囊按需显示：仅在面板收起且存在活跃/关注会话时显示
+            expect(!pv.isStatusPillVisible, "Status pill should start hidden when idle")
+            pv.updateStatusSummary(sessions: [sWithProject])
+            expect(pv.isStatusPillVisible, "Status pill should show when active session exists and tray is hidden")
+            pv.setTrayVisible(true)
+            expect(!pv.isStatusPillVisible, "Status pill should hide when tray is visible")
+            pv.setTrayVisible(false)
+            expect(pv.isStatusPillVisible, "Status pill should reappear when tray closes with active session")
+            pv.updateStatusSummary(sessions: [])
+            expect(!pv.isStatusPillVisible, "Status pill should hide when back to idle")
         }
 
         print("Swift tests: \(passed) passed, \(failed) failed")

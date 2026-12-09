@@ -11,6 +11,7 @@ public final class PetView: NSView {
 
     public var usesNativeLiquidGlassPill: Bool { pillGlass.usesNativeLiquidGlass }
     public var statusFontPointSize: CGFloat { statusLabel.font?.pointSize ?? 0 }
+    public var isStatusPillVisible: Bool { !pillGlass.hostView.isHidden }
 
     private let imageView = NSImageView()
     private let pillGlass = LiquidGlassSurface(
@@ -24,6 +25,8 @@ public final class PetView: NSView {
 
     private var spriteSize: CGFloat = PetSize.medium.rawValue
     private var currentFontSize: TrayFontSize = .medium
+    private var hasAttentionStatus = false
+    private var trayVisible = false
     private var imageWidthConstraint: NSLayoutConstraint?
     private var imageHeightConstraint: NSLayoutConstraint?
     private var pillHeightConstraint: NSLayoutConstraint?
@@ -51,6 +54,7 @@ public final class PetView: NSView {
 
         let pillHost = pillGlass.hostView
         pillHost.translatesAutoresizingMaskIntoConstraints = false
+        pillHost.isHidden = true
         addSubview(pillHost)
 
         let pillContent = pillGlass.contentView
@@ -128,6 +132,15 @@ public final class PetView: NSView {
         imageView.image = image
     }
 
+    public func setTrayVisible(_ visible: Bool) {
+        trayVisible = visible
+        updatePillVisibility()
+    }
+
+    private func updatePillVisibility() {
+        pillGlass.hostView.isHidden = !(!trayVisible && hasAttentionStatus)
+    }
+
     public func updateStatusSummary(sessions: [SessionInfo]) {
         let waitingCount = sessions.filter { $0.status == .waitingApproval }.count
         let failedCount = sessions.filter { $0.status == .failed }.count
@@ -157,6 +170,8 @@ public final class PetView: NSView {
 
         dotView.layer?.backgroundColor = dotColor.cgColor
         statusLabel.stringValue = parts.isEmpty ? "嘟嘟 · 空闲" : parts.joined(separator: " · ")
+        hasAttentionStatus = !parts.isEmpty
+        updatePillVisibility()
     }
 
     // MARK: - 鼠标交互
