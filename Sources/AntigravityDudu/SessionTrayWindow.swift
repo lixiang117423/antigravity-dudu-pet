@@ -446,7 +446,6 @@ private final class SessionRowView: NSView {
                 layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
             }
             badgeView.layer?.backgroundColor = session.status.badgeFillColor.cgColor
-            badgeView.layer?.borderColor = session.status.badgeColor.withAlphaComponent(0.32).cgColor
         }
     }
 
@@ -498,8 +497,8 @@ private final class SessionRowView: NSView {
         }
 
         badgeView.wantsLayer = true
-        badgeView.layer?.cornerRadius = fontSize.badgeHeight * 0.32
-        badgeView.layer?.borderWidth = 0.5
+        badgeView.layer?.cornerRadius = fontSize.badgeHeight / 2
+        badgeView.layer?.borderWidth = 0
         badgeView.setContentCompressionResistancePriority(.required, for: .horizontal)
         badgeView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(badgeView)

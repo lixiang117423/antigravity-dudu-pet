@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.3] - 2026-12-09 13:32
+
+### Changed
+- Removed the 0.5pt border stroke from session status badges (`SessionRowView`), keeping a borderless translucent pill fill over Liquid Glass.
+
 ## [0.2.2] - 2026-12-09 13:26
 
 ### Added
