@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.6] - 2026-12-11 08:45
+
+### Added
+- Interactive edge and corner resizing (`left`, `right`, `bottom`, `bottomLeft`, `bottomRight`) on `SessionTrayWindow` with native `NSCursor.frameResize` cursors, subtle bottom-right grip indicator, `UserDefaults` persistence (`dudu.trayCustomWidth` / `dudu.trayCustomHeight`), double-click reset, and `重置浮窗大小` context menu action.
+
 ## [0.2.5] - 2026-12-09 15:27
 
 ### Changed

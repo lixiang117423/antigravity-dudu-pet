@@ -76,15 +76,30 @@ public enum ScreenGeometry {
         return dx * dx + dy * dy
     }
 
+    /// 浮窗可拖拽缩放的边缘/角方向
+    public enum TrayResizeEdge: Equatable {
+        case left
+        case right
+        case bottom
+        case bottomLeft
+        case bottomRight
+
+        public var affectsLeft: Bool { self == .left || self == .bottomLeft }
+        public var affectsRight: Bool { self == .right || self == .bottomRight }
+        public var affectsWidth: Bool { affectsLeft || affectsRight }
+        public var affectsHeight: Bool { self == .bottom || self == .bottomLeft || self == .bottomRight }
+    }
+
     /// 始终将浮窗锚定在宠物下方；靠近屏幕底边时自动收缩高度，绝不翻到上方
     public static func trayFrameBelow(
         anchorFrame: NSRect,
         trayWidth: CGFloat,
         desiredHeight: CGFloat,
-        visibleFrame vf: NSRect
+        visibleFrame vf: NSRect,
+        horizontalOffset: CGFloat = 0
     ) -> NSRect {
         let gap: CGFloat = 6
-        let x = max(vf.minX + 8, min(vf.maxX - trayWidth - 8, anchorFrame.midX - trayWidth / 2.0))
+        let x = max(vf.minX + 8, min(vf.maxX - trayWidth - 8, anchorFrame.midX + horizontalOffset - trayWidth / 2.0))
         let availableBelow = anchorFrame.minY - gap - (vf.minY + 8)
         if availableBelow >= 78 {
             let height = min(desiredHeight, availableBelow)
@@ -94,6 +109,51 @@ public enum ScreenGeometry {
         let height = min(desiredHeight, max(78, vf.height - 16))
         let y = vf.minY + 8
         return NSRect(x: x, y: y, width: trayWidth, height: height)
+    }
+
+    /// 保持浮窗顶部锚点（maxY）固定，按拖拽边缘/角计算受屏边界与最小/最大尺寸约束的新矩形
+    public static func resizedTrayFrame(
+        edge: TrayResizeEdge,
+        startFrame: NSRect,
+        delta: NSPoint,
+        minSize: NSSize,
+        maxSize: NSSize,
+        visibleFrame vf: NSRect
+    ) -> NSRect {
+        let safeMinX = vf.minX + 8
+        let safeMaxX = vf.maxX - 8
+        let safeMinY = vf.minY + 8
+
+        var newMinX = startFrame.minX
+        var newMaxX = startFrame.maxX
+        var newMinY = startFrame.minY
+        let fixedMaxY = startFrame.maxY
+
+        if edge.affectsRight {
+            let maxAllowedWidth = min(maxSize.width, max(minSize.width, safeMaxX - startFrame.minX))
+            let proposedWidth = startFrame.width + delta.x
+            let clampedWidth = max(minSize.width, min(maxAllowedWidth, proposedWidth))
+            newMaxX = startFrame.minX + clampedWidth
+        } else if edge.affectsLeft {
+            let maxAllowedWidth = min(maxSize.width, max(minSize.width, startFrame.maxX - safeMinX))
+            let proposedWidth = startFrame.width - delta.x
+            let clampedWidth = max(minSize.width, min(maxAllowedWidth, proposedWidth))
+            newMinX = startFrame.maxX - clampedWidth
+        }
+
+        if edge.affectsHeight {
+            let maxAllowedHeight = min(maxSize.height, max(minSize.height, fixedMaxY - safeMinY))
+            let proposedHeight = startFrame.height - delta.y
+            let clampedHeight = max(minSize.height, min(maxAllowedHeight, proposedHeight))
+            newMinY = fixedMaxY - clampedHeight
+        }
+
+        return NSRect(
+            x: newMinX,
+            y: newMinY,
+            width: max(minSize.width, newMaxX - newMinX),
+            height: max(minSize.height, fixedMaxY - newMinY)
+        )
     }
 }
 

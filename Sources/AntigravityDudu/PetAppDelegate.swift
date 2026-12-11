@@ -14,6 +14,8 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
         static let showIdle = "dudu.showIdle"
         static let originX = "dudu.originX"
         static let originY = "dudu.originY"
+        static let trayCustomWidth = "dudu.trayCustomWidth"
+        static let trayCustomHeight = "dudu.trayCustomHeight"
     }
 
     private let defaults = UserDefaults.standard
@@ -28,6 +30,8 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
     private var autoExpandOnActive = true
     private var trayPinned = false
     private var showIdleInTray = false
+    private var customTrayWidth: CGFloat?
+    private var customTrayHeight: CGFloat?
 
     private var spriteSheet: SpriteSheet!
     private var petWindow: PetWindow!
@@ -81,8 +85,24 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
         trayWindow = SessionTrayWindow()
         trayWindow.setAlwaysOnTop(alwaysOnTop)
         trayWindow.setFontSize(fontSize)
+        trayWindow.setCustomSize(width: customTrayWidth, height: customTrayHeight)
         trayWindow.onChangeFontSize = { [weak self] newSize in
             self?.applyFontSize(newSize)
+        }
+        trayWindow.onResizeChanged = { [weak self] width, height in
+            guard let self = self else { return }
+            self.customTrayWidth = width
+            self.customTrayHeight = height
+            if let width {
+                self.defaults.set(Double(width), forKey: PrefKey.trayCustomWidth)
+            } else {
+                self.defaults.removeObject(forKey: PrefKey.trayCustomWidth)
+            }
+            if let height {
+                self.defaults.set(Double(height), forKey: PrefKey.trayCustomHeight)
+            } else {
+                self.defaults.removeObject(forKey: PrefKey.trayCustomHeight)
+            }
         }
         trayWindow.onToggleFilter = { [weak self] in
             guard let self = self else { return }
@@ -160,6 +180,12 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
         }
         trayPinned = defaults.bool(forKey: PrefKey.trayPinned)
         showIdleInTray = defaults.bool(forKey: PrefKey.showIdle)
+        if let w = defaults.object(forKey: PrefKey.trayCustomWidth) as? Double, w > 0 {
+            customTrayWidth = CGFloat(w)
+        }
+        if let h = defaults.object(forKey: PrefKey.trayCustomHeight) as? Double, h > 0 {
+            customTrayHeight = CGFloat(h)
+        }
     }
 
     private func initialOrigin(windowSize: NSSize) -> NSPoint {
@@ -386,6 +412,11 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
         fontRoot.submenu = fontMenu
         menu.addItem(fontRoot)
 
+        let resetTrayItem = NSMenuItem(title: "重置浮窗大小", action: #selector(menuResetTraySize), keyEquivalent: "")
+        resetTrayItem.isEnabled = trayWindow.hasCustomSize
+        resetTrayItem.target = self
+        menu.addItem(resetTrayItem)
+
         let speedMenu = NSMenu()
         for spd in AnimationSpeed.allCases {
             let item = NSMenuItem(title: spd.displayName, action: #selector(menuSelectSpeed(_:)), keyEquivalent: "")
@@ -469,6 +500,17 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
     @objc private func menuSelectFontSize(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? Double, let fs = TrayFontSize(rawValue: CGFloat(raw)) else { return }
         applyFontSize(fs)
+    }
+
+    @objc private func menuResetTraySize() {
+        customTrayWidth = nil
+        customTrayHeight = nil
+        defaults.removeObject(forKey: PrefKey.trayCustomWidth)
+        defaults.removeObject(forKey: PrefKey.trayCustomHeight)
+        trayWindow.setCustomSize(width: nil, height: nil)
+        if trayVisible {
+            refreshTray()
+        }
     }
 
     private func applyFontSize(_ newSize: TrayFontSize) {

@@ -506,6 +506,31 @@ struct TestMain {
             expect(pv.isStatusPillVisible, "Status pill should reappear when tray closes with active session")
             pv.updateStatusSummary(sessions: [])
             expect(!pv.isStatusPillVisible, "Status pill should hide when back to idle")
+
+            // 19. 测试浮窗自定义宽高拖拽几何与重置
+            let vf = NSRect(x: 0, y: 0, width: 1440, height: 900)
+            let start = NSRect(x: 500, y: 400, width: 384, height: 240)
+            let minSz = NSSize(width: 344, height: 78)
+            let maxSz = NSSize(width: 760, height: 860)
+
+            let rRight = ScreenGeometry.resizedTrayFrame(edge: .right, startFrame: start, delta: NSPoint(x: 120, y: 0), minSize: minSz, maxSize: maxSz, visibleFrame: vf)
+            expect(rRight.width == 504 && rRight.minX == 500 && rRight.maxY == start.maxY, "Right edge drag should widen rightwards keeping minX and maxY fixed")
+
+            let rLeft = ScreenGeometry.resizedTrayFrame(edge: .left, startFrame: start, delta: NSPoint(x: -80, y: 0), minSize: minSz, maxSize: maxSz, visibleFrame: vf)
+            expect(rLeft.width == 464 && rLeft.maxX == start.maxX && rLeft.maxY == start.maxY, "Left edge drag should widen leftwards keeping maxX and maxY fixed")
+
+            let rBottomRight = ScreenGeometry.resizedTrayFrame(edge: .bottomRight, startFrame: start, delta: NSPoint(x: 50, y: -100), minSize: minSz, maxSize: maxSz, visibleFrame: vf)
+            expect(rBottomRight.width == 434 && rBottomRight.height == 340 && rBottomRight.maxY == start.maxY, "BottomRight drag should resize both width and height keeping top edge anchored")
+
+            let rClamped = ScreenGeometry.resizedTrayFrame(edge: .bottomLeft, startFrame: start, delta: NSPoint(x: 300, y: 500), minSize: minSz, maxSize: maxSz, visibleFrame: vf)
+            expect(rClamped.width == minSz.width && rClamped.height == minSz.height, "Shrinking past minSize should clamp cleanly")
+
+            tray.setCustomSize(width: 520, height: 320)
+            expect(tray.hasCustomSize && tray.effectiveTrayWidth == 520 && tray.currentCustomHeight == 320, "Custom tray size should apply")
+            tray.update(sessions: [sWithProject, sIdle], showIdle: true, pinned: false, anchorFrame: NSRect(x: 600, y: 650, width: 188, height: 202))
+            expect(tray.frame.width == 520 && tray.frame.height == 320, "Tray update should honor custom width and height")
+            tray.setCustomSize(width: nil, height: nil)
+            expect(!tray.hasCustomSize && tray.effectiveTrayWidth == TrayFontSize.extraLarge.trayWidth, "Resetting custom size should restore automatic width")
         }
 
         print("Swift tests: \(passed) passed, \(failed) failed")
