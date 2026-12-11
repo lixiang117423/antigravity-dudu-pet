@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.8] - 2026-12-11 09:01
+
+### Fixed
+- Converted `SessionTrayWindow` from `.nonactivatingPanel` (`canBecomeKey = false`, `backgroundColor = .clear`) to a floating `NSWindow` (`styleMask: [.titled, .fullSizeContentView, .resizable]`, `canBecomeKey = true`, `acceptsMouseMovedEvents = true`, minimal non-zero background alpha `0.005`, `invalidateShadow()`, plus `acceptsFirstMouse` on rows) so macOS WindowServer displays classic edge/corner resize cursors reliably even when Antigravity is the active frontmost app.
+
 ## [0.2.7] - 2026-12-11 08:49
 
 ### Fixed

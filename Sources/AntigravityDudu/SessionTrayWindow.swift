@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 /// 会话列表浮窗，采用 Apple Liquid Glass 卡片设计，无条目数量上限（支持原生边缘拖拽缩放与字体大小调节）
-public final class SessionTrayWindow: NSPanel, NSWindowDelegate {
+public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
     public var onToggleFilter: (() -> Void)?
     public var onTogglePin: (() -> Void)?
     public var onClose: (() -> Void)?
@@ -72,17 +72,17 @@ public final class SessionTrayWindow: NSPanel, NSWindowDelegate {
     public init() {
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: TrayFontSize.medium.trayWidth, height: 180),
-            styleMask: [.titled, .fullSizeContentView, .resizable, .nonactivatingPanel],
+            styleMask: [.titled, .fullSizeContentView, .resizable],
             backing: .buffered,
             defer: false
         )
-        isFloatingPanel = true
         level = .floating
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         isOpaque = false
-        backgroundColor = .clear
+        backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.005)
         hasShadow = true
         hidesOnDeactivate = false
+        acceptsMouseMovedEvents = true
         titleVisibility = .hidden
         titlebarAppearsTransparent = true
         isMovable = false
@@ -95,14 +95,14 @@ public final class SessionTrayWindow: NSPanel, NSWindowDelegate {
         maxSize = NSSize(width: Self.maxTrayWidth, height: Self.maxCustomTrayHeight)
 
         setupUI()
+        invalidateShadow()
     }
 
-    public override var canBecomeKey: Bool { false }
+    public override var canBecomeKey: Bool { true }
     public override var canBecomeMain: Bool { false }
 
     public func setAlwaysOnTop(_ onTop: Bool) {
         level = onTop ? .floating : .normal
-        isFloatingPanel = onTop
     }
 
     private func setupUI() {
@@ -338,6 +338,8 @@ public final class SessionTrayWindow: NSPanel, NSWindowDelegate {
         onResizeChanged?(customWidth, customHeight)
         if lastAnchorFrame.width > 0 && abs(frame.maxY - liveResizeStartFrame.maxY) > 1.0 {
             resizeAndAnchor(desiredHeight: customHeight ?? lastAutoHeight, anchorFrame: lastAnchorFrame)
+        } else {
+            invalidateShadow()
         }
     }
 
@@ -463,6 +465,7 @@ public final class SessionTrayWindow: NSPanel, NSWindowDelegate {
             horizontalOffset: customWidth != nil ? manualHorizontalOffset : 0
         )
         setFrame(rect, display: true)
+        invalidateShadow()
     }
 
     @objc private func handleFilterTap() { onToggleFilter?() }
@@ -534,6 +537,7 @@ private final class SessionRowView: NSView {
 
     override func mouseEntered(with event: NSEvent) { isHovered = true }
     override func mouseExited(with event: NSEvent) { isHovered = false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseUp(with event: NSEvent) {
         onClick?()
