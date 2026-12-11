@@ -531,6 +531,7 @@ struct TestMain {
             expect(tray.frame.width == 520 && tray.frame.height == 320, "Tray update should honor custom width and height")
             expect(tray.styleMask.contains([.titled, .resizable, .fullSizeContentView]) && !tray.styleMask.contains(.nonactivatingPanel), "Tray should use native resizable NSWindow without nonactivatingPanel for reliable WindowServer resize cursors")
             expect(tray.canBecomeKey, "Tray should allow becoming key window for native edge hit-testing")
+            expect(tray.rootContentViewIsPlainContainer, "Tray contentView should be plain TrayRootView wrapping NSGlassEffectView")
             expect(tray.titlebarAppearsTransparent && tray.titleVisibility == .hidden, "Tray titlebar should remain completely hidden")
             expect(tray.minSize.width >= 320 && tray.maxSize.width == 760, "Tray native minSize/maxSize should be configured")
             tray.setCustomSize(width: nil, height: nil)

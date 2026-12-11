@@ -58,8 +58,9 @@
 # 3. 编译并打包为 macOS 应用（build/AntigravityDuduPet.app）
 ./scripts/build_app.sh
 
-# 4. 启动应用
-open build/AntigravityDuduPet.app
+# 4. 安装到 /Applications 供聚焦搜索（⌘ + 空格）随时打开，并启动应用
+./scripts/install_app.sh
+open /Applications/AntigravityDuduPet.app
 ```
 
 > 命令行调试当前融合后的会话状态：

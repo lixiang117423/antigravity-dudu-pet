@@ -29,12 +29,19 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
     public var rowBadgeHasFillFlags: [Bool] {
         stackView.arrangedSubviews.compactMap { ($0 as? SessionRowView)?.hasVisibleBadgeFill }
     }
+    public var rootContentViewIsPlainContainer: Bool {
+        guard let cv = contentView else { return false }
+        if cv is NSVisualEffectView { return false }
+        if #available(macOS 26.0, *), cv is NSGlassEffectView { return false }
+        return true
+    }
 
     private static let maxTrayWidth: CGFloat = 760
     private static let maxCustomTrayHeight: CGFloat = 860
     private static let minTrayHeight: CGFloat = 78
     private var minTrayWidth: CGFloat { max(320, fontSize.trayWidth - 40) }
 
+    private let rootContainer = TrayRootView()
     private let glassSurface = LiquidGlassSurface(
         cornerRadius: 18,
         interactive: false,
@@ -106,9 +113,35 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
     }
 
     private func setupUI() {
+        rootContainer.frame = NSRect(origin: .zero, size: frame.size)
+        rootContainer.autoresizingMask = [.width, .height]
+        rootContainer.onEdgeDragStart = { [weak self] in
+            self?.isResizing = true
+        }
+        rootContainer.onEdgeDragDelta = { [weak self] edge, startFrame, delta in
+            self?.handleInnerEdgeResize(edge: edge, startFrame: startFrame, delta: delta)
+        }
+        rootContainer.onEdgeDragEnd = { [weak self] in
+            guard let self = self else { return }
+            self.isResizing = false
+            self.onResizeChanged?(self.customWidth, self.customHeight)
+            self.invalidateShadow()
+            self.invalidateCursorRects(for: self.rootContainer)
+        }
+        rootContainer.onDoubleClickEdge = { [weak self] in
+            guard let self = self else { return }
+            self.setCustomSize(width: nil, height: nil)
+            self.onResizeChanged?(nil, nil)
+            if self.lastAnchorFrame.width > 0 {
+                self.resizeAndAnchor(desiredHeight: self.lastAutoHeight, anchorFrame: self.lastAnchorFrame)
+            }
+        }
+        contentView = rootContainer
+
         let hostView = glassSurface.hostView
+        hostView.frame = rootContainer.bounds
         hostView.autoresizingMask = [.width, .height]
-        contentView = hostView
+        rootContainer.addSubview(hostView)
 
         let container = glassSurface.contentView
         container.frame = hostView.bounds
@@ -340,6 +373,34 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
             resizeAndAnchor(desiredHeight: customHeight ?? lastAutoHeight, anchorFrame: lastAnchorFrame)
         } else {
             invalidateShadow()
+            invalidateCursorRects(for: rootContainer)
+        }
+    }
+
+    private func handleInnerEdgeResize(edge: ScreenGeometry.TrayResizeEdge, startFrame: NSRect, delta: NSPoint) {
+        let vf = ScreenGeometry.screenVisibleFrame(
+            forAnchor: startFrame,
+            screens: NSScreen.screens.map { ($0.frame, $0.visibleFrame) }
+        ) ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+
+        let newFrame = ScreenGeometry.resizedTrayFrame(
+            edge: edge,
+            startFrame: startFrame,
+            delta: delta,
+            minSize: NSSize(width: minTrayWidth, height: Self.minTrayHeight),
+            maxSize: NSSize(width: Self.maxTrayWidth, height: Self.maxCustomTrayHeight),
+            visibleFrame: vf
+        )
+        setFrame(newFrame, display: true)
+
+        if edge.affectsWidth {
+            customWidth = newFrame.width
+            if lastAnchorFrame.width > 0 {
+                manualHorizontalOffset = newFrame.midX - lastAnchorFrame.midX
+            }
+        }
+        if edge.affectsHeight {
+            customHeight = newFrame.height
         }
     }
 
@@ -466,6 +527,7 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
         )
         setFrame(rect, display: true)
         invalidateShadow()
+        invalidateCursorRects(for: rootContainer)
     }
 
     @objc private func handleFilterTap() { onToggleFilter?() }
@@ -725,7 +787,169 @@ private final class IdleSectionDividerView: NSView {
     }
 }
 
-/// 右下角极细握把指示器（穿透鼠标事件，直接交由 macOS WindowServer 处理原生缩放光标与拖拽）
+/// 浮窗根容器视图：包裹 NSGlassEffectView，并在圆角/边缘区域提供可靠的缩放光标与拖拽缩放
+private final class TrayRootView: NSView {
+    var onEdgeDragStart: (() -> Void)?
+    var onEdgeDragDelta: ((ScreenGeometry.TrayResizeEdge, NSRect, NSPoint) -> Void)?
+    var onEdgeDragEnd: (() -> Void)?
+    var onDoubleClickEdge: (() -> Void)?
+
+    private var trackingAreaRef: NSTrackingArea?
+    private var activeDragEdge: ScreenGeometry.TrayResizeEdge?
+    private var dragStartMouse: NSPoint = .zero
+    private var dragStartFrame: NSRect = .zero
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    private func resizeEdge(at point: NSPoint) -> ScreenGeometry.TrayResizeEdge? {
+        guard bounds.width > 40, bounds.height > 48 else { return nil }
+        if point.y > bounds.maxY - 38 { return nil }
+
+        let corner: CGFloat = 20.0
+        let edge: CGFloat = 10.0
+
+        if point.x <= corner && point.y <= corner {
+            return .bottomLeft
+        }
+        if point.x >= bounds.maxX - corner && point.y <= corner {
+            return .bottomRight
+        }
+        if point.x <= edge {
+            return .left
+        }
+        if point.x >= bounds.maxX - edge {
+            return .right
+        }
+        if point.y <= edge {
+            return .bottom
+        }
+        return nil
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        if bounds.contains(local), resizeEdge(at: local) != nil {
+            return self
+        }
+        return super.hitTest(point)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingAreaRef {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .mouseMoved, .cursorUpdate, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        let corner: CGFloat = 20.0
+        let edge: CGFloat = 10.0
+        let topLimit = max(corner, bounds.height - 38)
+        guard bounds.width > corner * 2, topLimit > corner else { return }
+
+        addCursorRect(NSRect(x: 0, y: 0, width: corner, height: corner), cursor: resizeCursor(for: .bottomLeft))
+        addCursorRect(NSRect(x: bounds.width - corner, y: 0, width: corner, height: corner), cursor: resizeCursor(for: .bottomRight))
+        addCursorRect(NSRect(x: 0, y: corner, width: edge, height: topLimit - corner), cursor: resizeCursor(for: .left))
+        addCursorRect(NSRect(x: bounds.width - edge, y: corner, width: edge, height: topLimit - corner), cursor: resizeCursor(for: .right))
+        addCursorRect(NSRect(x: corner, y: 0, width: bounds.width - corner * 2, height: edge), cursor: resizeCursor(for: .bottom))
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        updateCursor(for: event)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        updateCursor(for: event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if activeDragEdge == nil {
+            NSCursor.arrow.set()
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let local = convert(event.locationInWindow, from: nil)
+        guard let edge = resizeEdge(at: local) else {
+            super.mouseDown(with: event)
+            return
+        }
+        if event.clickCount == 2 {
+            onDoubleClickEdge?()
+            return
+        }
+        guard let win = window else { return }
+        activeDragEdge = edge
+        dragStartMouse = NSEvent.mouseLocation
+        dragStartFrame = win.frame
+        resizeCursor(for: edge).set()
+        onEdgeDragStart?()
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let edge = activeDragEdge else {
+            super.mouseDragged(with: event)
+            return
+        }
+        let current = NSEvent.mouseLocation
+        let delta = NSPoint(x: current.x - dragStartMouse.x, y: current.y - dragStartMouse.y)
+        onEdgeDragDelta?(edge, dragStartFrame, delta)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard activeDragEdge != nil else {
+            super.mouseUp(with: event)
+            return
+        }
+        activeDragEdge = nil
+        NSCursor.arrow.set()
+        onEdgeDragEnd?()
+    }
+
+    private func updateCursor(for event: NSEvent) {
+        if let active = activeDragEdge {
+            resizeCursor(for: active).set()
+            return
+        }
+        let local = convert(event.locationInWindow, from: nil)
+        if let edge = resizeEdge(at: local) {
+            resizeCursor(for: edge).set()
+        } else {
+            NSCursor.arrow.set()
+        }
+    }
+
+    private func resizeCursor(for edge: ScreenGeometry.TrayResizeEdge) -> NSCursor {
+        if #available(macOS 15.0, *) {
+            let pos: NSCursor.FrameResizePosition
+            switch edge {
+            case .left: pos = .left
+            case .right: pos = .right
+            case .bottom: pos = .bottom
+            case .bottomLeft: pos = .bottomLeft
+            case .bottomRight: pos = .bottomRight
+            }
+            return NSCursor.frameResize(position: pos, directions: .all)
+        }
+        switch edge {
+        case .left, .right:
+            return .resizeLeftRight
+        case .bottom, .bottomLeft, .bottomRight:
+            return .resizeUpDown
+        }
+    }
+}
+
+/// 右下角极细握把指示器（穿透鼠标事件）
 private final class ResizeGripIndicatorView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 

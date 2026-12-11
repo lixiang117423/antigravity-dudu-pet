@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.9] - 2026-12-11 09:06
+
+### Fixed
+- Wrapped `NSGlassEffectView` inside a plain `TrayRootView` container (`SessionTrayWindow.contentView`) with explicit inner-edge/rounded-corner (`10pt`/`20pt`) `resetCursorRects`, `cursorUpdate`, `mouseMoved` (`.activeAlways`), and drag-resizing alongside native outer-frame resizing for macOS 26/27 Tahoe compatibility.
+
+### Added
+- `scripts/install_app.sh` to install `AntigravityDuduPet.app` into `/Applications` (or `~/Applications`) and trigger `mdimport` so the app can be reopened anytime via Spotlight.
+
 ## [0.2.8] - 2026-12-11 09:01
 
 ### Fixed

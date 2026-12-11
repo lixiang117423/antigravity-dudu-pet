@@ -58,8 +58,9 @@ Alongside the default **Dudu (Sitting)** and **Dudu (Window)** spritesheets, 10 
 # 3. Build the macOS app bundle (build/AntigravityDuduPet.app)
 ./scripts/build_app.sh
 
-# 4. Launch the app
-open build/AntigravityDuduPet.app
+# 4. Install to /Applications for Spotlight launch and start the app
+./scripts/install_app.sh
+open /Applications/AntigravityDuduPet.app
 ```
 
 > Inspect fused session states from the CLI:
