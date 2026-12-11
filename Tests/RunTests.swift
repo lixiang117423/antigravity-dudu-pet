@@ -529,6 +529,9 @@ struct TestMain {
             expect(tray.hasCustomSize && tray.effectiveTrayWidth == 520 && tray.currentCustomHeight == 320, "Custom tray size should apply")
             tray.update(sessions: [sWithProject, sIdle], showIdle: true, pinned: false, anchorFrame: NSRect(x: 600, y: 650, width: 188, height: 202))
             expect(tray.frame.width == 520 && tray.frame.height == 320, "Tray update should honor custom width and height")
+            expect(tray.styleMask.contains([.resizable, .fullSizeContentView, .nonactivatingPanel]), "Tray should use native resizable nonactivating panel for WindowServer resize cursors")
+            expect(tray.titlebarAppearsTransparent && tray.titleVisibility == .hidden, "Tray titlebar should remain completely hidden")
+            expect(tray.minSize.width >= 320 && tray.maxSize.width == 760, "Tray native minSize/maxSize should be configured")
             tray.setCustomSize(width: nil, height: nil)
             expect(!tray.hasCustomSize && tray.effectiveTrayWidth == TrayFontSize.extraLarge.trayWidth, "Resetting custom size should restore automatic width")
         }

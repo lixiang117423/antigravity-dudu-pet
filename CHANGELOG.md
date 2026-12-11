@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.7] - 2026-12-11 08:49
+
+### Fixed
+- Switched `SessionTrayWindow` from `.borderless` to `[.titled, .fullSizeContentView, .resizable, .nonactivatingPanel]` (with transparent hidden titlebar and hidden window buttons) + `NSWindowDelegate` live-resize hooks so macOS WindowServer renders native resize cursors (`↔` / `↕` / `↖↘` / `↗↙`) reliably even while Antigravity is the active frontmost app.
+
 ## [0.2.6] - 2026-12-11 08:45
 
 ### Added

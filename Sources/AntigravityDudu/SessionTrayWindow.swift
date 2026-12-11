@@ -1,8 +1,8 @@
 import AppKit
 import Foundation
 
-/// 会话列表浮窗，采用 Apple Liquid Glass 卡片设计，无条目数量上限（支持滚动查看全部会话与字体大小调节）
-public final class SessionTrayWindow: NSPanel {
+/// 会话列表浮窗，采用 Apple Liquid Glass 卡片设计，无条目数量上限（支持原生边缘拖拽缩放与字体大小调节）
+public final class SessionTrayWindow: NSPanel, NSWindowDelegate {
     public var onToggleFilter: (() -> Void)?
     public var onTogglePin: (() -> Void)?
     public var onClose: (() -> Void)?
@@ -62,6 +62,7 @@ public final class SessionTrayWindow: NSPanel {
     private var customHeight: CGFloat?
     private var manualHorizontalOffset: CGFloat = 0
     private var isResizing = false
+    private var liveResizeStartFrame: NSRect = .zero
     private var lastAnchorFrame: NSRect = .zero
     private var lastAutoHeight: CGFloat = 180
     private var lastSessions: [SessionInfo] = []
@@ -71,7 +72,7 @@ public final class SessionTrayWindow: NSPanel {
     public init() {
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: TrayFontSize.medium.trayWidth, height: 180),
-            styleMask: [.borderless, .nonactivatingPanel],
+            styleMask: [.titled, .fullSizeContentView, .resizable, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
@@ -82,6 +83,16 @@ public final class SessionTrayWindow: NSPanel {
         backgroundColor = .clear
         hasShadow = true
         hidesOnDeactivate = false
+        titleVisibility = .hidden
+        titlebarAppearsTransparent = true
+        isMovable = false
+        isMovableByWindowBackground = false
+        standardWindowButton(.closeButton)?.isHidden = true
+        standardWindowButton(.miniaturizeButton)?.isHidden = true
+        standardWindowButton(.zoomButton)?.isHidden = true
+        delegate = self
+        minSize = NSSize(width: minTrayWidth, height: Self.minTrayHeight)
+        maxSize = NSSize(width: Self.maxTrayWidth, height: Self.maxCustomTrayHeight)
 
         setupUI()
     }
@@ -274,66 +285,20 @@ public final class SessionTrayWindow: NSPanel {
             showAllButton.centerXAnchor.constraint(equalTo: emptyContainer.centerXAnchor),
         ])
 
-        setupResizeHandles(in: container)
+        setupResizeGrip(in: container)
         applyFontSize(fontSize)
     }
 
-    private func setupResizeHandles(in container: NSView) {
-        let edges: [ScreenGeometry.TrayResizeEdge] = [.left, .right, .bottom, .bottomLeft, .bottomRight]
-        var handles: [ScreenGeometry.TrayResizeEdge: TrayResizeHandleView] = [:]
-        for edge in edges {
-            let handle = TrayResizeHandleView(edge: edge, showsGrip: edge == .bottomRight)
-            handle.translatesAutoresizingMaskIntoConstraints = false
-            handle.onDragStart = { [weak self] in
-                self?.isResizing = true
-            }
-            handle.onDragDelta = { [weak self] draggedEdge, startFrame, delta in
-                self?.handleResizeDrag(edge: draggedEdge, startFrame: startFrame, delta: delta)
-            }
-            handle.onDragEnd = { [weak self] in
-                guard let self = self else { return }
-                self.isResizing = false
-                self.onResizeChanged?(self.customWidth, self.customHeight)
-            }
-            handle.onDoubleClick = { [weak self] in
-                self?.resetCustomSizeAndRelayout()
-            }
-            container.addSubview(handle)
-            handles[edge] = handle
-        }
-
-        if let left = handles[.left],
-           let right = handles[.right],
-           let bottom = handles[.bottom],
-           let bottomLeft = handles[.bottomLeft],
-           let bottomRight = handles[.bottomRight] {
-            NSLayoutConstraint.activate([
-                left.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-                left.topAnchor.constraint(equalTo: container.topAnchor, constant: 38),
-                left.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -14),
-                left.widthAnchor.constraint(equalToConstant: 6),
-
-                right.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-                right.topAnchor.constraint(equalTo: container.topAnchor, constant: 38),
-                right.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -14),
-                right.widthAnchor.constraint(equalToConstant: 6),
-
-                bottom.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 14),
-                bottom.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -14),
-                bottom.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-                bottom.heightAnchor.constraint(equalToConstant: 6),
-
-                bottomLeft.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-                bottomLeft.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-                bottomLeft.widthAnchor.constraint(equalToConstant: 14),
-                bottomLeft.heightAnchor.constraint(equalToConstant: 14),
-
-                bottomRight.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-                bottomRight.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-                bottomRight.widthAnchor.constraint(equalToConstant: 14),
-                bottomRight.heightAnchor.constraint(equalToConstant: 14),
-            ])
-        }
+    private func setupResizeGrip(in container: NSView) {
+        let grip = ResizeGripIndicatorView()
+        grip.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(grip)
+        NSLayoutConstraint.activate([
+            grip.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            grip.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            grip.widthAnchor.constraint(equalToConstant: 14),
+            grip.heightAnchor.constraint(equalToConstant: 14),
+        ])
     }
 
     public func setFontSize(_ newSize: TrayFontSize) {
@@ -348,44 +313,38 @@ public final class SessionTrayWindow: NSPanel {
         }
     }
 
-    private func resetCustomSizeAndRelayout() {
-        setCustomSize(width: nil, height: nil)
-        onResizeChanged?(nil, nil)
-        if lastAnchorFrame.width > 0 {
-            resizeAndAnchor(desiredHeight: customHeight ?? lastAutoHeight, anchorFrame: lastAnchorFrame)
+    // MARK: - NSWindowDelegate (Native WindowServer Live Resize)
+
+    public func windowWillStartLiveResize(_ notification: Notification) {
+        isResizing = true
+        liveResizeStartFrame = frame
+    }
+
+    public func windowDidResize(_ notification: Notification) {
+        guard isResizing else { return }
+        if abs(frame.width - liveResizeStartFrame.width) > 0.5 {
+            customWidth = max(minTrayWidth, min(Self.maxTrayWidth, frame.width))
+            if lastAnchorFrame.width > 0 {
+                manualHorizontalOffset = frame.midX - lastAnchorFrame.midX
+            }
+        }
+        if abs(frame.height - liveResizeStartFrame.height) > 0.5 {
+            customHeight = max(Self.minTrayHeight, min(Self.maxCustomTrayHeight, frame.height))
         }
     }
 
-    private func handleResizeDrag(edge: ScreenGeometry.TrayResizeEdge, startFrame: NSRect, delta: NSPoint) {
-        let vf = ScreenGeometry.screenVisibleFrame(
-            forAnchor: startFrame,
-            screens: NSScreen.screens.map { ($0.frame, $0.visibleFrame) }
-        ) ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-
-        let newFrame = ScreenGeometry.resizedTrayFrame(
-            edge: edge,
-            startFrame: startFrame,
-            delta: delta,
-            minSize: NSSize(width: minTrayWidth, height: Self.minTrayHeight),
-            maxSize: NSSize(width: Self.maxTrayWidth, height: Self.maxCustomTrayHeight),
-            visibleFrame: vf
-        )
-        setFrame(newFrame, display: true)
-
-        if edge.affectsWidth {
-            customWidth = newFrame.width
-            if lastAnchorFrame.width > 0 {
-                manualHorizontalOffset = newFrame.midX - lastAnchorFrame.midX
-            }
-        }
-        if edge.affectsHeight {
-            customHeight = newFrame.height
+    public func windowDidEndLiveResize(_ notification: Notification) {
+        isResizing = false
+        onResizeChanged?(customWidth, customHeight)
+        if lastAnchorFrame.width > 0 && abs(frame.maxY - liveResizeStartFrame.maxY) > 1.0 {
+            resizeAndAnchor(desiredHeight: customHeight ?? lastAutoHeight, anchorFrame: lastAnchorFrame)
         }
     }
 
     private func applyFontSize(_ newSize: TrayFontSize) {
         fontSize = newSize
         trayWidth = newSize.trayWidth
+        minSize = NSSize(width: minTrayWidth, height: Self.minTrayHeight)
         if let w = customWidth {
             customWidth = max(minTrayWidth, min(Self.maxTrayWidth, w))
         }
@@ -762,104 +721,13 @@ private final class IdleSectionDividerView: NSView {
     }
 }
 
-/// 浮窗边缘与底角透明缩放热区（支持双指/鼠标光标提示、拖拽调大小与双击重置）
-private final class TrayResizeHandleView: NSView {
-    let edge: ScreenGeometry.TrayResizeEdge
-    let showsGrip: Bool
-
-    var onDragStart: (() -> Void)?
-    var onDragDelta: ((ScreenGeometry.TrayResizeEdge, NSRect, NSPoint) -> Void)?
-    var onDragEnd: (() -> Void)?
-    var onDoubleClick: (() -> Void)?
-
-    private var trackingAreaRef: NSTrackingArea?
-    private var startMouseLocation: NSPoint = .zero
-    private var startWindowFrame: NSRect = .zero
-    private var isDragging = false
-    private var isHovered = false {
-        didSet {
-            if showsGrip {
-                needsDisplay = true
-            }
-        }
-    }
-
-    init(edge: ScreenGeometry.TrayResizeEdge, showsGrip: Bool) {
-        self.edge = edge
-        self.showsGrip = showsGrip
-        super.init(frame: .zero)
-        toolTip = showsGrip ? "拖拽调整浮窗大小（双击恢复默认）" : nil
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override func resetCursorRects() {
-        super.resetCursorRects()
-        addCursorRect(bounds, cursor: resizeCursor())
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let existing = trackingAreaRef {
-            removeTrackingArea(existing)
-        }
-        let area = NSTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        trackingAreaRef = area
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        isHovered = true
-        resizeCursor().set()
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        isHovered = false
-        if !isDragging {
-            NSCursor.arrow.set()
-        }
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        if event.clickCount == 2 {
-            onDoubleClick?()
-            return
-        }
-        guard let win = window else { return }
-        startMouseLocation = NSEvent.mouseLocation
-        startWindowFrame = win.frame
-        isDragging = true
-        onDragStart?()
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard isDragging else { return }
-        let current = NSEvent.mouseLocation
-        let delta = NSPoint(
-            x: current.x - startMouseLocation.x,
-            y: current.y - startMouseLocation.y
-        )
-        onDragDelta?(edge, startWindowFrame, delta)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        guard isDragging else { return }
-        isDragging = false
-        onDragEnd?()
-    }
+/// 右下角极细握把指示器（穿透鼠标事件，直接交由 macOS WindowServer 处理原生缩放光标与拖拽）
+private final class ResizeGripIndicatorView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        guard showsGrip else { return }
-        let color = NSColor.tertiaryLabelColor.withAlphaComponent(isHovered || isDragging ? 0.85 : 0.35)
-        color.setStroke()
+        NSColor.tertiaryLabelColor.withAlphaComponent(0.42).setStroke()
         let path = NSBezierPath()
         path.lineWidth = 1.0
         path.lineCapStyle = .round
@@ -868,25 +736,5 @@ private final class TrayResizeHandleView: NSView {
         path.move(to: NSPoint(x: bounds.maxX - 5, y: bounds.minY + 3))
         path.line(to: NSPoint(x: bounds.maxX - 3, y: bounds.minY + 5))
         path.stroke()
-    }
-
-    private func resizeCursor() -> NSCursor {
-        if #available(macOS 15.0, *) {
-            let pos: NSCursor.FrameResizePosition
-            switch edge {
-            case .left: pos = .left
-            case .right: pos = .right
-            case .bottom: pos = .bottom
-            case .bottomLeft: pos = .bottomLeft
-            case .bottomRight: pos = .bottomRight
-            }
-            return NSCursor.frameResize(position: pos, directions: .all)
-        }
-        switch edge {
-        case .left, .right:
-            return .resizeLeftRight
-        case .bottom, .bottomLeft, .bottomRight:
-            return .resizeUpDown
-        }
     }
 }
