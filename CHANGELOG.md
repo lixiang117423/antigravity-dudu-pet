@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.10] - 2026-12-14 17:13
+
+### Changed
+- Removed the font-based minimum width from `SessionTrayWindow`; the tray can now shrink below the previous 328–416pt floor to a 1pt AppKit safety floor, while the 760pt maximum width and 78pt minimum height remain unchanged.
+
 ## [0.2.9] - 2026-12-11 09:06
 
 ### Fixed

@@ -16,7 +16,7 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
     public var currentTrayWidth: CGFloat { effectiveTrayWidth }
     public var effectiveTrayWidth: CGFloat {
         if let w = customWidth {
-            return max(minTrayWidth, min(Self.maxTrayWidth, w))
+            return max(Self.minTrayWidth, min(Self.maxTrayWidth, w))
         }
         return trayWidth
     }
@@ -36,10 +36,10 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
         return true
     }
 
+    private static let minTrayWidth: CGFloat = 1
     private static let maxTrayWidth: CGFloat = 760
     private static let maxCustomTrayHeight: CGFloat = 860
     private static let minTrayHeight: CGFloat = 78
-    private var minTrayWidth: CGFloat { max(320, fontSize.trayWidth - 40) }
 
     private let rootContainer = TrayRootView()
     private let glassSurface = LiquidGlassSurface(
@@ -98,7 +98,7 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
         standardWindowButton(.miniaturizeButton)?.isHidden = true
         standardWindowButton(.zoomButton)?.isHidden = true
         delegate = self
-        minSize = NSSize(width: minTrayWidth, height: Self.minTrayHeight)
+        minSize = NSSize(width: Self.minTrayWidth, height: Self.minTrayHeight)
         maxSize = NSSize(width: Self.maxTrayWidth, height: Self.maxCustomTrayHeight)
 
         setupUI()
@@ -339,7 +339,7 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
     }
 
     public func setCustomSize(width: CGFloat?, height: CGFloat?) {
-        customWidth = width.map { max(minTrayWidth, min(Self.maxTrayWidth, $0)) }
+        customWidth = width.map { max(Self.minTrayWidth, min(Self.maxTrayWidth, $0)) }
         customHeight = height.map { max(Self.minTrayHeight, min(Self.maxCustomTrayHeight, $0)) }
         if customWidth == nil {
             manualHorizontalOffset = 0
@@ -356,7 +356,7 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
     public func windowDidResize(_ notification: Notification) {
         guard isResizing else { return }
         if abs(frame.width - liveResizeStartFrame.width) > 0.5 {
-            customWidth = max(minTrayWidth, min(Self.maxTrayWidth, frame.width))
+            customWidth = max(Self.minTrayWidth, min(Self.maxTrayWidth, frame.width))
             if lastAnchorFrame.width > 0 {
                 manualHorizontalOffset = frame.midX - lastAnchorFrame.midX
             }
@@ -387,7 +387,7 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
             edge: edge,
             startFrame: startFrame,
             delta: delta,
-            minSize: NSSize(width: minTrayWidth, height: Self.minTrayHeight),
+            minSize: NSSize(width: Self.minTrayWidth, height: Self.minTrayHeight),
             maxSize: NSSize(width: Self.maxTrayWidth, height: Self.maxCustomTrayHeight),
             visibleFrame: vf
         )
@@ -407,9 +407,9 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
     private func applyFontSize(_ newSize: TrayFontSize) {
         fontSize = newSize
         trayWidth = newSize.trayWidth
-        minSize = NSSize(width: minTrayWidth, height: Self.minTrayHeight)
+        minSize = NSSize(width: Self.minTrayWidth, height: Self.minTrayHeight)
         if let w = customWidth {
-            customWidth = max(minTrayWidth, min(Self.maxTrayWidth, w))
+            customWidth = max(Self.minTrayWidth, min(Self.maxTrayWidth, w))
         }
         headerHeightConstraint?.constant = newSize.headerHeight
         titleLabel.font = NSFont.systemFont(ofSize: newSize.headerTitleSize, weight: .semibold)
