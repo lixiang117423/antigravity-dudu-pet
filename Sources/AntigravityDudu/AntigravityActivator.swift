@@ -11,9 +11,12 @@ public enum AntigravityActivator {
             .appendingPathComponent(".gemini/antigravity/plugin_data/antigravity-dudu-pet")
     }
 
-    public static func activateOrLaunch() {
+    public static func activateOrLaunch(onlyIfInactive: Bool = false) {
         if let running = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundleId }) {
-            running.activate(options: [.activateAllWindows])
+            if onlyIfInactive && running.isActive {
+                return
+            }
+            running.activate()
             return
         }
         let appURL = URL(fileURLWithPath: appPath)
@@ -24,10 +27,10 @@ public enum AntigravityActivator {
         }
     }
 
-    /// 写入原子跳转请求并立即置前 Antigravity；Sidecar 桥接会自动切换到对应会话
+    /// 写入原子跳转请求并按需置前 Antigravity；Sidecar 桥接会自动切换到对应会话
     public static func openConversation(id: String, title: String, pluginDataDir: URL? = nil) {
         _ = try? writeJumpRequest(id: id, title: title, pluginDataDir: pluginDataDir)
-        activateOrLaunch()
+        activateOrLaunch(onlyIfInactive: true)
     }
 
     @discardableResult

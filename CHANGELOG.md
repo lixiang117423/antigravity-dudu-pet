@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.12] - 2026-12-15 14:20
+
+### Fixed
+- Restored `SessionTrayWindow` to a non-activating resizable `NSPanel` (`canBecomeKey = false`, `.nonactivatingPanel`, `hidesOnDeactivate = false`) and updated `AntigravityActivator` to activate Antigravity only when inactive without `.activateAllWindows`, eliminating focus-bounce window twitching when clicking a session.
+- Made `SessionRowView` own all clicks inside its bounds via `hitTest(_:)`, added `FirstMouseButton` for tray buttons, deferred background `update(...)` refreshes during active `mouseDown`/`mouseUp` tracking, tightened `TrayRootView` edge hit zones (`6pt`/`14pt`), and preserved vertical scroll position plus diff-based row reuse across refreshes so sessions open reliably on the first click without jumping.
+
 ## [0.2.11] - 2026-12-15 10:00
 
 ### Changed

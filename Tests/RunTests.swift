@@ -540,13 +540,55 @@ struct TestMain {
             tray.setCustomSize(width: 120, height: 320)
             tray.update(sessions: [sWithProject, sIdle], showIdle: true, pinned: false, anchorFrame: NSRect(x: 600, y: 650, width: 188, height: 202))
             expect(tray.frame.width == 120, "Tray should allow widths below the previous font-based minimum")
-            expect(tray.styleMask.contains([.titled, .resizable, .fullSizeContentView]) && !tray.styleMask.contains(.nonactivatingPanel), "Tray should use native resizable NSWindow without nonactivatingPanel for reliable WindowServer resize cursors")
-            expect(tray.canBecomeKey, "Tray should allow becoming key window for native edge hit-testing")
+            expect(tray.styleMask.contains([.titled, .resizable, .fullSizeContentView, .nonactivatingPanel]), "Tray should use resizable nonactivatingPanel so clicking sessions does not steal focus or bounce Antigravity")
+            expect(tray.isFloatingPanel && !tray.canBecomeKey, "Tray should remain a non-key floating panel")
             expect(tray.rootContentViewIsPlainContainer, "Tray contentView should be plain TrayRootView wrapping NSGlassEffectView")
             expect(tray.titlebarAppearsTransparent && tray.titleVisibility == .hidden, "Tray titlebar should remain completely hidden")
             expect(tray.minSize.width <= 1 && tray.maxSize.width == 760, "Tray native minSize should be effectively unrestricted while maxSize stays configured")
             tray.setCustomSize(width: nil, height: nil)
             expect(!tray.hasCustomSize && tray.effectiveTrayWidth == TrayFontSize.extraLarge.trayWidth, "Resetting custom size should restore automatic width")
+
+            // 20. 测试单次点击命中、无变化复用行视图与刷新保留滚动位置
+            expect(tray.firstRowHitTestAcceptsFirstMouse(), "Clicking a session row should hit SessionRowView directly with acceptsFirstMouse == true")
+            let firstRowIdBefore = tray.firstRowObjectIdentifier
+            tray.update(sessions: [sWithProject, sIdle], showIdle: true, pinned: false, anchorFrame: NSRect(x: 600, y: 650, width: 188, height: 202))
+            expect(tray.firstRowObjectIdentifier == firstRowIdBefore, "Repeated tray update with unchanged rows should reuse existing SessionRowView instances")
+
+            let manySessions: [SessionInfo] = (0..<12).map { idx in
+                SessionInfo(
+                    id: "s-scroll-\(idx)",
+                    shortId: "s-scroll-\(idx)",
+                    title: "滚动会话 \(idx)",
+                    projectName: "测试项目",
+                    status: idx == 0 ? .running : .idle,
+                    detailText: idx == 0 ? "正在执行" : "空闲",
+                    toolName: "",
+                    updatedAt: now.addingTimeInterval(TimeInterval(-idx * 120)),
+                    stepCount: 1,
+                    isUnread: false
+                )
+            }
+            tray.setCustomSize(width: 360, height: 160)
+            tray.update(sessions: manySessions, showIdle: true, pinned: false, anchorFrame: NSRect(x: 600, y: 650, width: 188, height: 202))
+            tray.scrollToYForTesting(80)
+            expect(tray.currentScrollOriginY > 0, "Scroll offset should move down before update")
+
+            var updatedManySessions = manySessions
+            updatedManySessions[0] = SessionInfo(
+                id: "s-scroll-0",
+                shortId: "s-scroll-0",
+                title: "滚动会话 0",
+                projectName: "测试项目",
+                status: .review,
+                detailText: "待查看",
+                toolName: "",
+                updatedAt: now,
+                stepCount: 2,
+                isUnread: false
+            )
+            tray.update(sessions: updatedManySessions, showIdle: true, pinned: false, anchorFrame: NSRect(x: 600, y: 650, width: 188, height: 202))
+            expect(tray.currentScrollOriginY > 0, "Rebuilding tray rows on status change should preserve vertical scroll offset")
+            tray.setCustomSize(width: nil, height: nil)
         }
 
         print("Swift tests: \(passed) passed, \(failed) failed")

@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 /// 会话列表浮窗，采用 Apple Liquid Glass 卡片设计，无条目数量上限（支持原生边缘拖拽缩放与字体大小调节）
-public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
+public final class SessionTrayWindow: NSPanel, NSWindowDelegate {
     public var onToggleFilter: (() -> Void)?
     public var onSelectSession: ((SessionInfo) -> Void)?
     public var onCopySessionId: ((SessionInfo) -> Void)?
@@ -35,6 +35,62 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
     public var headerButtonTitles: [String] {
         headerView.subviews.compactMap { ($0 as? NSButton)?.title }
     }
+    public var firstRowObjectIdentifier: ObjectIdentifier? {
+        stackView.arrangedSubviews.first(where: { $0 is SessionRowView }).map(ObjectIdentifier.init)
+    }
+    public var currentScrollOriginY: CGFloat {
+        scrollView.contentView.bounds.origin.y
+    }
+    public func firstRowHitTestAcceptsFirstMouse() -> Bool {
+        rootContainer.layoutSubtreeIfNeeded()
+        guard let row = stackView.arrangedSubviews.first(where: { $0 is SessionRowView }) as? SessionRowView else {
+            return false
+        }
+        let localCenter = NSPoint(x: row.bounds.midX, y: row.bounds.midY)
+        let centerInRowSuperview = row.convert(localCenter, to: row.superview)
+        guard let hitOnRow = row.hitTest(centerInRowSuperview), hitOnRow === row else {
+            return false
+        }
+        if let containerSuperview = glassSurface.contentView.superview {
+            let centerInContainerSuperview = row.convert(localCenter, to: containerSuperview)
+            guard let hitInContainer = glassSurface.contentView.hitTest(centerInContainerSuperview),
+                  hitInContainer === row else {
+                return false
+            }
+        }
+        if let rootSuperview = rootContainer.superview {
+            let centerInRootSuperview = row.convert(localCenter, to: rootSuperview)
+            guard rootContainer.hitTest(centerInRootSuperview) === row else {
+                return false
+            }
+        }
+        return row.acceptsFirstMouse(for: nil)
+    }
+    public func scrollToYForTesting(_ y: CGFloat) {
+        rootContainer.layoutSubtreeIfNeeded()
+        scrollView.documentView?.layoutSubtreeIfNeeded()
+        let docHeight = scrollView.documentView?.bounds.height ?? 0
+        let clipHeight = scrollView.contentView.bounds.height
+        let clampedY = max(0, min(max(0, docHeight - clipHeight), y))
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: clampedY))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+
+    private struct RenderedRowSignature: Equatable {
+        let id: String
+        let title: String
+        let projectName: String
+        let status: SessionStatus
+        let detailText: String
+        let relativeTime: String
+    }
+
+    private struct PendingTrayUpdate {
+        let sessions: [SessionInfo]
+        let showIdle: Bool
+        let pinned: Bool
+        let anchorFrame: NSRect
+    }
 
     private static let minTrayWidth: CGFloat = 1
     private static let maxTrayWidth: CGFloat = 760
@@ -51,13 +107,13 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
     private let headerView = NSView()
     private let titleLabel = NSTextField(labelWithString: "Antigravity 会话")
     private let summaryLabel = NSTextField(labelWithString: "")
-    private let filterButton = NSButton(title: "仅活跃", target: nil, action: nil)
+    private let filterButton = FirstMouseButton(title: "仅活跃", target: nil, action: nil)
 
     private let scrollView = NSScrollView()
     private let stackView = NSStackView()
     private let emptyContainer = NSView()
     private let emptyLabel = NSTextField(labelWithString: "嘟嘟正在打盹 · 暂无运行中会话")
-    private let showAllButton = NSButton(title: "查看最近会话", target: nil, action: nil)
+    private let showAllButton = FirstMouseButton(title: "查看最近会话", target: nil, action: nil)
 
     private var headerHeightConstraint: NSLayoutConstraint?
     private var fontSize: TrayFontSize = .medium
@@ -66,6 +122,14 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
     private var customHeight: CGFloat?
     private var manualHorizontalOffset: CGFloat = 0
     private var isResizing = false
+    private var isTrackingRowClick = false
+    private var pendingUpdate: PendingTrayUpdate?
+    private var lastRenderedRows: [RenderedRowSignature] = []
+    private var lastRenderedFontSize: TrayFontSize?
+    private var lastRenderedShowIdle: Bool?
+    private var lastRenderedWasEmpty: Bool?
+    private var lastRenderedEmptyText: String = ""
+    private var lastRenderedShowAllHidden: Bool = true
     private var liveResizeStartFrame: NSRect = .zero
     private var lastAnchorFrame: NSRect = .zero
     private var lastAutoHeight: CGFloat = 180
@@ -75,10 +139,11 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
     public init() {
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: TrayFontSize.medium.trayWidth, height: 180),
-            styleMask: [.titled, .fullSizeContentView, .resizable],
+            styleMask: [.titled, .fullSizeContentView, .resizable, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
+        isFloatingPanel = true
         level = .floating
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         isOpaque = false
@@ -101,11 +166,12 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
         invalidateShadow()
     }
 
-    public override var canBecomeKey: Bool { true }
+    public override var canBecomeKey: Bool { false }
     public override var canBecomeMain: Bool { false }
 
     public func setAlwaysOnTop(_ onTop: Bool) {
         level = onTop ? .floating : .normal
+        isFloatingPanel = onTop
     }
 
     private func setupUI() {
@@ -365,6 +431,16 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
         pinned: Bool,
         anchorFrame: NSRect
     ) {
+        if isTrackingRowClick {
+            pendingUpdate = PendingTrayUpdate(
+                sessions: sessions,
+                showIdle: showIdle,
+                pinned: pinned,
+                anchorFrame: anchorFrame
+            )
+            return
+        }
+
         lastAnchorFrame = anchorFrame
         lastSessions = sessions
         showIdleSessions = showIdle
@@ -378,16 +454,30 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
             ? sessions
             : sessions.filter { $0.status.isAttention }
 
-        for view in stackView.arrangedSubviews {
-            stackView.removeArrangedSubview(view)
-            view.removeFromSuperview()
-        }
-
         if visibleSessions.isEmpty {
-            scrollView.isHidden = true
-            emptyContainer.isHidden = false
-            emptyLabel.stringValue = showIdle ? "暂未发现本地 Antigravity 会话" : "嘟嘟正在打盹 · 暂无运行中会话"
-            showAllButton.isHidden = showIdle || sessions.isEmpty
+            let emptyText = showIdle ? "暂未发现本地 Antigravity 会话" : "嘟嘟正在打盹 · 暂无运行中会话"
+            let hideShowAll = showIdle || sessions.isEmpty
+            let needsEmptyUpdate =
+                lastRenderedWasEmpty != true ||
+                lastRenderedEmptyText != emptyText ||
+                lastRenderedShowAllHidden != hideShowAll ||
+                lastRenderedFontSize != fontSize
+            if needsEmptyUpdate {
+                for view in stackView.arrangedSubviews {
+                    stackView.removeArrangedSubview(view)
+                    view.removeFromSuperview()
+                }
+                scrollView.isHidden = true
+                emptyContainer.isHidden = false
+                emptyLabel.stringValue = emptyText
+                showAllButton.isHidden = hideShowAll
+                lastRenderedRows = []
+                lastRenderedWasEmpty = true
+                lastRenderedEmptyText = emptyText
+                lastRenderedShowAllHidden = hideShowAll
+                lastRenderedFontSize = fontSize
+                lastRenderedShowIdle = showIdle
+            }
             lastAutoHeight = 120
             if !isResizing {
                 resizeAndAnchor(desiredHeight: customHeight ?? lastAutoHeight, anchorFrame: anchorFrame)
@@ -395,45 +485,115 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
             return
         }
 
-        scrollView.isHidden = false
-        emptyContainer.isHidden = true
+        let now = Date()
+        let signatures = visibleSessions.map { session in
+            RenderedRowSignature(
+                id: session.id,
+                title: session.title,
+                projectName: session.projectName,
+                status: session.status,
+                detailText: session.detailText,
+                relativeTime: SessionRowView.relativeTime(from: session.updatedAt, now: now)
+            )
+        }
 
-        var sawNonIdleRow = false
+        let needsRowRebuild =
+            lastRenderedWasEmpty != false ||
+            signatures != lastRenderedRows ||
+            lastRenderedFontSize != fontSize ||
+            lastRenderedShowIdle != showIdle
+
         var insertedIdleDivider = false
-        for session in visibleSessions {
-            if session.status == .idle {
-                if sawNonIdleRow && !insertedIdleDivider {
-                    let sep = IdleSectionDividerView()
-                    sep.translatesAutoresizingMaskIntoConstraints = false
-                    stackView.addArrangedSubview(sep)
-                    sep.widthAnchor.constraint(equalTo: stackView.widthAnchor, constant: -24).isActive = true
-                    insertedIdleDivider = true
+        if needsRowRebuild {
+            let savedScrollY = scrollView.contentView.bounds.origin.y
+
+            NSAnimationContext.beginGrouping()
+            NSAnimationContext.current.duration = 0
+
+            for view in stackView.arrangedSubviews {
+                stackView.removeArrangedSubview(view)
+                view.removeFromSuperview()
+            }
+
+            scrollView.isHidden = false
+            emptyContainer.isHidden = true
+
+            var sawNonIdleRow = false
+            for session in visibleSessions {
+                if session.status == .idle {
+                    if sawNonIdleRow && !insertedIdleDivider {
+                        let sep = IdleSectionDividerView()
+                        sep.translatesAutoresizingMaskIntoConstraints = false
+                        stackView.addArrangedSubview(sep)
+                        sep.widthAnchor.constraint(equalTo: stackView.widthAnchor, constant: -24).isActive = true
+                        insertedIdleDivider = true
+                    }
+                } else {
+                    sawNonIdleRow = true
                 }
-            } else {
-                sawNonIdleRow = true
+
+                let row = SessionRowView(session: session, fontSize: fontSize)
+                row.onClick = { [weak self] in
+                    self?.onSelectSession?(session)
+                }
+                row.onCopyId = { [weak self] in
+                    self?.onCopySessionId?(session)
+                }
+                row.onPressStateChanged = { [weak self] pressed in
+                    self?.handleRowPressStateChanged(pressed)
+                }
+                row.translatesAutoresizingMaskIntoConstraints = false
+                stackView.addArrangedSubview(row)
+                row.widthAnchor.constraint(equalTo: stackView.widthAnchor, constant: -16).isActive = true
             }
 
-            let row = SessionRowView(session: session, fontSize: fontSize)
-            row.onClick = { [weak self] in
-                self?.onSelectSession?(session)
-            }
-            row.onCopyId = { [weak self] in
-                self?.onCopySessionId?(session)
-            }
-            row.translatesAutoresizingMaskIntoConstraints = false
-            stackView.addArrangedSubview(row)
-            row.widthAnchor.constraint(equalTo: stackView.widthAnchor, constant: -16).isActive = true
-        }
+            lastRenderedRows = signatures
+            lastRenderedFontSize = fontSize
+            lastRenderedShowIdle = showIdle
+            lastRenderedWasEmpty = false
+            lastRenderedEmptyText = ""
+            lastRenderedShowAllHidden = true
 
-        let rowsHeight = visibleSessions.reduce(CGFloat(0)) { partial, session in
-            let hasProject = !session.projectName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            return partial + (hasProject ? fontSize.rowHeightWithProject : fontSize.rowHeight)
+            NSAnimationContext.endGrouping()
+
+            let rowsHeight = visibleSessions.reduce(CGFloat(0)) { partial, session in
+                let hasProject = !session.projectName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                return partial + (hasProject ? fontSize.rowHeightWithProject : fontSize.rowHeight)
+            }
+            let dividerExtra: CGFloat = insertedIdleDivider ? 7.0 : 0.0
+            let contentHeight = rowsHeight + CGFloat(max(0, visibleSessions.count - 1)) * 3.0 + dividerExtra + 12.0
+            lastAutoHeight = min(fontSize.maxTrayHeight, max(Self.minTrayHeight, fontSize.headerHeight + 16.0 + contentHeight))
+            if !isResizing {
+                resizeAndAnchor(desiredHeight: customHeight ?? lastAutoHeight, anchorFrame: anchorFrame)
+            }
+
+            rootContainer.layoutSubtreeIfNeeded()
+            scrollView.documentView?.layoutSubtreeIfNeeded()
+            let docHeight = scrollView.documentView?.bounds.height ?? 0
+            let clipHeight = scrollView.contentView.bounds.height
+            let restoredY = max(0, min(max(0, docHeight - clipHeight), savedScrollY))
+            scrollView.contentView.scroll(to: NSPoint(x: 0, y: restoredY))
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+        } else {
+            if !isResizing {
+                resizeAndAnchor(desiredHeight: customHeight ?? lastAutoHeight, anchorFrame: anchorFrame)
+            }
         }
-        let dividerExtra: CGFloat = insertedIdleDivider ? 7.0 : 0.0
-        let contentHeight = rowsHeight + CGFloat(max(0, visibleSessions.count - 1)) * 3.0 + dividerExtra + 12.0
-        lastAutoHeight = min(fontSize.maxTrayHeight, max(Self.minTrayHeight, fontSize.headerHeight + 16.0 + contentHeight))
-        if !isResizing {
-            resizeAndAnchor(desiredHeight: customHeight ?? lastAutoHeight, anchorFrame: anchorFrame)
+    }
+
+    private func handleRowPressStateChanged(_ pressed: Bool) {
+        isTrackingRowClick = pressed
+        if !pressed, let pending = pendingUpdate {
+            pendingUpdate = nil
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, !self.isTrackingRowClick else { return }
+                self.update(
+                    sessions: pending.sessions,
+                    showIdle: pending.showIdle,
+                    pinned: pending.pinned,
+                    anchorFrame: pending.anchorFrame
+                )
+            }
         }
     }
 
@@ -457,12 +617,23 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
             visibleFrame: vf,
             horizontalOffset: customWidth != nil ? manualHorizontalOffset : 0
         )
-        setFrame(rect, display: true)
-        invalidateShadow()
-        invalidateCursorRects(for: rootContainer)
+        let frameChanged =
+            abs(frame.origin.x - rect.origin.x) > 0.5 ||
+            abs(frame.origin.y - rect.origin.y) > 0.5 ||
+            abs(frame.size.width - rect.size.width) > 0.5 ||
+            abs(frame.size.height - rect.size.height) > 0.5
+        if frameChanged {
+            setFrame(rect, display: true)
+            invalidateShadow()
+            invalidateCursorRects(for: rootContainer)
+        }
     }
 
     @objc private func handleFilterTap() { onToggleFilter?() }
+}
+
+private final class FirstMouseButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 private final class FlippedDocumentView: NSView {
@@ -473,11 +644,13 @@ private final class FlippedDocumentView: NSView {
 private final class SessionRowView: NSView {
     var onClick: (() -> Void)?
     var onCopyId: (() -> Void)?
+    var onPressStateChanged: ((Bool) -> Void)?
 
     private let session: SessionInfo
     private let fontSize: TrayFontSize
     private let badgeView = NSView()
     private var tracking: NSTrackingArea?
+    private var isPressed = false
     private var isHovered = false {
         didSet { updateBackground() }
     }
@@ -521,8 +694,26 @@ private final class SessionRowView: NSView {
     override func mouseExited(with event: NSEvent) { isHovered = false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        return bounds.contains(local) ? self : nil
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        isPressed = true
+        onPressStateChanged?(true)
+        updateBackground()
+    }
+
     override func mouseUp(with event: NSEvent) {
-        onClick?()
+        let wasPressed = isPressed
+        isPressed = false
+        onPressStateChanged?(false)
+        updateBackground()
+        let local = convert(event.locationInWindow, from: nil)
+        if wasPressed && bounds.contains(local) {
+            onClick?()
+        }
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -548,7 +739,12 @@ private final class SessionRowView: NSView {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let isIdle = session.status == .idle
             let isUrgent = session.status == .waitingApproval || session.status == .failed
-            if isHovered {
+            if isPressed {
+                layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(isIdle ? 0.10 : 0.14).cgColor
+                layer?.borderColor = isIdle
+                    ? NSColor.labelColor.withAlphaComponent(0.20).cgColor
+                    : session.status.badgeColor.withAlphaComponent(0.55).cgColor
+            } else if isHovered {
                 layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(isIdle ? 0.065 : 0.09).cgColor
                 layer?.borderColor = isIdle
                     ? NSColor.labelColor.withAlphaComponent(0.14).cgColor
@@ -673,8 +869,8 @@ private final class SessionRowView: NSView {
         ])
     }
 
-    private static func relativeTime(from date: Date) -> String {
-        let sec = max(0, Int(Date().timeIntervalSince(date)))
+    static func relativeTime(from date: Date, now: Date = Date()) -> String {
+        let sec = max(0, Int(now.timeIntervalSince(date)))
         if sec < 60 { return "刚刚" }
         if sec < 3600 { return "\(sec / 60)m" }
         if sec < 86400 { return "\(sec / 3600)h" }
@@ -725,8 +921,8 @@ private final class TrayRootView: NSView {
         guard bounds.width > 40, bounds.height > 48 else { return nil }
         if point.y > bounds.maxY - 38 { return nil }
 
-        let corner: CGFloat = 20.0
-        let edge: CGFloat = 10.0
+        let corner: CGFloat = 14.0
+        let edge: CGFloat = 6.0
 
         if point.x <= corner && point.y <= corner {
             return .bottomLeft
@@ -771,8 +967,8 @@ private final class TrayRootView: NSView {
 
     override func resetCursorRects() {
         super.resetCursorRects()
-        let corner: CGFloat = 20.0
-        let edge: CGFloat = 10.0
+        let corner: CGFloat = 14.0
+        let edge: CGFloat = 6.0
         let topLimit = max(corner, bounds.height - 38)
         guard bounds.width > corner * 2, topLimit > corner else { return }
 
