@@ -495,6 +495,14 @@ struct TestMain {
             )
             expect(tray.visibleRowCount == 3, "Tray should count 3 SessionRowView rows (excluding divider)")
             expect(tray.rowBadgeHasFillFlags == [true, true, false], "Active rows should have tinted badge fill while idle row has clear badge fill")
+            expect(tray.headerButtonTitles == ["全部最近"], "Tray header should only display the filter button (no A-, A+, pin, or close buttons)")
+            tray.update(
+                sessions: [sWithProject, sNoProject, sIdle],
+                showIdle: false,
+                pinned: false,
+                anchorFrame: NSRect(x: 1100, y: 500, width: 188, height: 202)
+            )
+            expect(tray.headerButtonTitles == ["仅活跃"], "Tray header should only display 仅活跃 when idle filter is off")
 
             // 18. 测试宠物底部状态胶囊按需显示：仅在面板收起且存在活跃/关注会话时显示
             expect(!pv.isStatusPillVisible, "Status pill should start hidden when idle")

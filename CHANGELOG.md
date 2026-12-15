@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.11] - 2026-12-15 10:00
+
+### Changed
+- Removed the `A-`, `A+`, `📌` (pin), and `✕` (close) buttons from the `SessionTrayWindow` header bar to save horizontal header space; font size, pinning, and collapsing remain available via the pet's right-click menu and left-click toggle.
+
 ## [0.2.10] - 2026-12-14 17:13
 
 ### Changed

@@ -4,11 +4,8 @@ import Foundation
 /// 会话列表浮窗，采用 Apple Liquid Glass 卡片设计，无条目数量上限（支持原生边缘拖拽缩放与字体大小调节）
 public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
     public var onToggleFilter: (() -> Void)?
-    public var onTogglePin: (() -> Void)?
-    public var onClose: (() -> Void)?
     public var onSelectSession: ((SessionInfo) -> Void)?
     public var onCopySessionId: ((SessionInfo) -> Void)?
-    public var onChangeFontSize: ((TrayFontSize) -> Void)?
     public var onResizeChanged: ((CGFloat?, CGFloat?) -> Void)?
 
     public var usesNativeLiquidGlass: Bool { glassSurface.usesNativeLiquidGlass }
@@ -35,6 +32,9 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
         if #available(macOS 26.0, *), cv is NSGlassEffectView { return false }
         return true
     }
+    public var headerButtonTitles: [String] {
+        headerView.subviews.compactMap { ($0 as? NSButton)?.title }
+    }
 
     private static let minTrayWidth: CGFloat = 1
     private static let maxTrayWidth: CGFloat = 760
@@ -48,13 +48,10 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
         fallbackMaterial: .popover,
         usesAutoLayoutContent: false
     )
+    private let headerView = NSView()
     private let titleLabel = NSTextField(labelWithString: "Antigravity 会话")
     private let summaryLabel = NSTextField(labelWithString: "")
-    private let decreaseFontButton = NSButton(title: "A-", target: nil, action: nil)
-    private let increaseFontButton = NSButton(title: "A+", target: nil, action: nil)
     private let filterButton = NSButton(title: "仅活跃", target: nil, action: nil)
-    private let pinButton = NSButton(title: "📌", target: nil, action: nil)
-    private let closeButton = NSButton(title: "✕", target: nil, action: nil)
 
     private let scrollView = NSScrollView()
     private let stackView = NSStackView()
@@ -74,7 +71,6 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
     private var lastAutoHeight: CGFloat = 180
     private var lastSessions: [SessionInfo] = []
     private var showIdleSessions = false
-    private var isPinned = false
 
     public init() {
         super.init(
@@ -146,43 +142,22 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
         let container = glassSurface.contentView
         container.frame = hostView.bounds
 
-        let header = NSView()
-        header.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(header)
+        headerView.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(headerView)
 
         titleLabel.font = NSFont.systemFont(ofSize: fontSize.headerTitleSize, weight: .semibold)
         titleLabel.textColor = .labelColor
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        header.addSubview(titleLabel)
+        headerView.addSubview(titleLabel)
 
         summaryLabel.font = NSFont.monospacedDigitSystemFont(ofSize: fontSize.headerMetaSize, weight: .regular)
         summaryLabel.textColor = .secondaryLabelColor
         summaryLabel.lineBreakMode = .byTruncatingTail
         summaryLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         summaryLabel.translatesAutoresizingMaskIntoConstraints = false
-        header.addSubview(summaryLabel)
-
-        decreaseFontButton.isBordered = false
-        decreaseFontButton.font = NSFont.systemFont(ofSize: 11, weight: .medium)
-        decreaseFontButton.contentTintColor = .secondaryLabelColor
-        decreaseFontButton.toolTip = "减小字体"
-        decreaseFontButton.target = self
-        decreaseFontButton.action = #selector(handleDecreaseFontTap)
-        decreaseFontButton.setContentCompressionResistancePriority(.required, for: .horizontal)
-        decreaseFontButton.translatesAutoresizingMaskIntoConstraints = false
-        header.addSubview(decreaseFontButton)
-
-        increaseFontButton.isBordered = false
-        increaseFontButton.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
-        increaseFontButton.contentTintColor = .secondaryLabelColor
-        increaseFontButton.toolTip = "增大字体"
-        increaseFontButton.target = self
-        increaseFontButton.action = #selector(handleIncreaseFontTap)
-        increaseFontButton.setContentCompressionResistancePriority(.required, for: .horizontal)
-        increaseFontButton.translatesAutoresizingMaskIntoConstraints = false
-        header.addSubview(increaseFontButton)
+        headerView.addSubview(summaryLabel)
 
         filterButton.bezelStyle = .rounded
         filterButton.controlSize = .small
@@ -191,25 +166,7 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
         filterButton.action = #selector(handleFilterTap)
         filterButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         filterButton.translatesAutoresizingMaskIntoConstraints = false
-        header.addSubview(filterButton)
-
-        pinButton.isBordered = false
-        pinButton.font = NSFont.systemFont(ofSize: 12)
-        pinButton.toolTip = "固定/取消固定会话面板"
-        pinButton.target = self
-        pinButton.action = #selector(handlePinTap)
-        pinButton.setContentCompressionResistancePriority(.required, for: .horizontal)
-        pinButton.translatesAutoresizingMaskIntoConstraints = false
-        header.addSubview(pinButton)
-
-        closeButton.isBordered = false
-        closeButton.font = NSFont.systemFont(ofSize: 12, weight: .medium)
-        closeButton.toolTip = "收起面板"
-        closeButton.target = self
-        closeButton.action = #selector(handleCloseTap)
-        closeButton.setContentCompressionResistancePriority(.required, for: .horizontal)
-        closeButton.translatesAutoresizingMaskIntoConstraints = false
-        header.addSubview(closeButton)
+        headerView.addSubview(filterButton)
 
         let divider = NSBox()
         divider.boxType = .separator
@@ -262,42 +219,26 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
         emptyContainer.addSubview(showAllButton)
         container.addSubview(emptyContainer)
 
-        let hdrH = header.heightAnchor.constraint(equalToConstant: fontSize.headerHeight)
+        let hdrH = headerView.heightAnchor.constraint(equalToConstant: fontSize.headerHeight)
         headerHeightConstraint = hdrH
 
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: container.topAnchor, constant: 8),
-            header.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
-            header.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -10),
+            headerView.topAnchor.constraint(equalTo: container.topAnchor, constant: 8),
+            headerView.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
+            headerView.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -10),
             hdrH,
 
-            titleLabel.leadingAnchor.constraint(equalTo: header.leadingAnchor),
-            titleLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            titleLabel.leadingAnchor.constraint(equalTo: headerView.leadingAnchor),
+            titleLabel.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
 
             summaryLabel.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 6),
-            summaryLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-            summaryLabel.trailingAnchor.constraint(lessThanOrEqualTo: decreaseFontButton.leadingAnchor, constant: -6),
+            summaryLabel.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+            summaryLabel.trailingAnchor.constraint(lessThanOrEqualTo: filterButton.leadingAnchor, constant: -6),
 
-            closeButton.trailingAnchor.constraint(equalTo: header.trailingAnchor),
-            closeButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-            closeButton.widthAnchor.constraint(equalToConstant: 20),
+            filterButton.trailingAnchor.constraint(equalTo: headerView.trailingAnchor),
+            filterButton.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
 
-            pinButton.trailingAnchor.constraint(equalTo: closeButton.leadingAnchor, constant: -2),
-            pinButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-            pinButton.widthAnchor.constraint(equalToConstant: 22),
-
-            filterButton.trailingAnchor.constraint(equalTo: pinButton.leadingAnchor, constant: -5),
-            filterButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-
-            increaseFontButton.trailingAnchor.constraint(equalTo: filterButton.leadingAnchor, constant: -4),
-            increaseFontButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-            increaseFontButton.widthAnchor.constraint(equalToConstant: 22),
-
-            decreaseFontButton.trailingAnchor.constraint(equalTo: increaseFontButton.leadingAnchor, constant: -1),
-            decreaseFontButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-            decreaseFontButton.widthAnchor.constraint(equalToConstant: 20),
-
-            divider.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 6),
+            divider.topAnchor.constraint(equalTo: headerView.bottomAnchor, constant: 6),
             divider.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 10),
             divider.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -10),
 
@@ -416,13 +357,6 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
         summaryLabel.font = NSFont.monospacedDigitSystemFont(ofSize: newSize.headerMetaSize, weight: .regular)
         emptyLabel.font = NSFont.systemFont(ofSize: newSize.emptyLabelSize)
         showAllButton.font = NSFont.systemFont(ofSize: newSize.headerMetaSize)
-
-        let canDecrease = newSize.smaller != nil
-        let canIncrease = newSize.larger != nil
-        decreaseFontButton.isEnabled = canDecrease
-        decreaseFontButton.alphaValue = canDecrease ? 0.85 : 0.30
-        increaseFontButton.isEnabled = canIncrease
-        increaseFontButton.alphaValue = canIncrease ? 0.85 : 0.30
     }
 
     public func update(
@@ -434,10 +368,8 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
         lastAnchorFrame = anchorFrame
         lastSessions = sessions
         showIdleSessions = showIdle
-        isPinned = pinned
 
         filterButton.title = showIdle ? "全部最近" : "仅活跃"
-        pinButton.alphaValue = pinned ? 1.0 : 0.45
 
         let activeCount = sessions.filter { $0.status.isAttention }.count
         summaryLabel.stringValue = activeCount > 0 ? "(\(activeCount) 活跃)" : "(空闲)"
@@ -531,18 +463,6 @@ public final class SessionTrayWindow: NSWindow, NSWindowDelegate {
     }
 
     @objc private func handleFilterTap() { onToggleFilter?() }
-    @objc private func handlePinTap() { onTogglePin?() }
-    @objc private func handleCloseTap() { onClose?() }
-    @objc private func handleDecreaseFontTap() {
-        if let smaller = fontSize.smaller {
-            onChangeFontSize?(smaller)
-        }
-    }
-    @objc private func handleIncreaseFontTap() {
-        if let larger = fontSize.larger {
-            onChangeFontSize?(larger)
-        }
-    }
 }
 
 private final class FlippedDocumentView: NSView {

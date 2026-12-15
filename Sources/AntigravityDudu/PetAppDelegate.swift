@@ -86,9 +86,6 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
         trayWindow.setAlwaysOnTop(alwaysOnTop)
         trayWindow.setFontSize(fontSize)
         trayWindow.setCustomSize(width: customTrayWidth, height: customTrayHeight)
-        trayWindow.onChangeFontSize = { [weak self] newSize in
-            self?.applyFontSize(newSize)
-        }
         trayWindow.onResizeChanged = { [weak self] width, height in
             guard let self = self else { return }
             self.customTrayWidth = width
@@ -109,15 +106,6 @@ public final class PetAppDelegate: NSObject, NSApplicationDelegate {
             self.showIdleInTray.toggle()
             self.defaults.set(self.showIdleInTray, forKey: PrefKey.showIdle)
             self.refreshTray()
-        }
-        trayWindow.onTogglePin = { [weak self] in
-            guard let self = self else { return }
-            self.trayPinned.toggle()
-            self.defaults.set(self.trayPinned, forKey: PrefKey.trayPinned)
-            self.refreshTray()
-        }
-        trayWindow.onClose = { [weak self] in
-            self?.setTrayVisible(false)
         }
         trayWindow.onSelectSession = { session in
             AntigravityActivator.openConversation(id: session.id, title: session.title)

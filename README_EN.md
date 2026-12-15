@@ -13,7 +13,7 @@ A native macOS (Swift + AppKit) floating desktop companion for **Google Antigrav
   - **Running**: Active reasoning and live tool execution details
   - **Background** / **Failed** / **Review** / **Idle**
 - **Compact Unlimited Session Tray (Liquid Glass)**: Native `NSGlassEffectView` Liquid Glass panels on macOS 26+ (with smooth translucent fallback on macOS 14–15), displaying all active or recent sessions (no 3-row cap) with the source project name shown in a smaller secondary subtitle beneath each title, automatic Light/Dark high-contrast badges, and hover tooltips with full tool and project context.
-- **Adjustable Font Size**: 4 typography tiers — **Small (`11pt`)**, **Medium (`12pt`, default)**, **Large (`14pt`)**, and **Extra Large (`16pt`)** — switchable via the right-click menu or the `A-` / `A+` buttons in the tray header, proportionally scaling row height, tray width, and status pill.
+- **Adjustable Font Size**: 4 typography tiers — **Small (`11pt`)**, **Medium (`12pt`, default)**, **Large (`14pt`)**, and **Extra Large (`16pt`)** — switchable via the right-click menu, proportionally scaling row height, tray width, and status pill.
 - **Freely Resizable Tray**: Drag the left, right, or bottom edge (or bottom corners) of the session tray to customize its width and height with persistent memory; double-click any resize handle or choose **Reset Tray Size** from the right-click menu to restore automatic sizing.
 - **One-Click Conversation Jump**: Paired with the `dudu-bridge` Sidecar plugin — click any session row to focus Antigravity and switch directly to that conversation.
 - **Free Cross-Monitor Dragging**: Smooth dragging across multi-display seams, L-shaped dead-corner snapping, and display-unplug recovery. The session tray always anchors cleanly below the pet.
@@ -76,7 +76,7 @@ open /Applications/AntigravityDuduPet.app
 - **Right Click**:
   - **Switch Pet**: Switch between Dudu, the 10 bundled community pets, or custom local pets; includes a shortcut to open the custom pets folder
   - **Pet Size**: `128pt` / `164pt` / `204pt` / `248pt`
-  - **Font Size**: `11pt` / `12pt` (default) / `14pt` / `16pt` (also via `A-` / `A+` in the tray header)
+  - **Font Size**: `11pt` / `12pt` (default) / `14pt` / `16pt`
   - **Animation Speed**: Paused (default) / Very Slow / Relaxed / Normal / Lively
   - **Tray Options**: Pin tray, auto-expand on active sessions, show recent idle sessions, always on top
 
